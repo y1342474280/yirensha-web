@@ -4962,8 +4962,8 @@ body {
 .dkcatalog .dkmbar i { display: block; height: 100%; border-radius: inherit; }
 .dkcatalog .dkmprogress > span { min-width: 30px; color: #897a62; font-size: 10px; text-align: right; }
 .dkcatalog .dkmdeckfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 11px; }
-.dkcatalog .dkmdeckbtns { display: flex; gap: 6px; }
-.dkcatalog .dkmdeckbtns .dkbtn { padding: 5px 9px; font-size: 10px; }
+.dkcatalog .dkmopen { color: #8e7245; font-size: 10px; letter-spacing: .08em; }
+.dkcatalog .dkmopen i { margin-left: 3px; font-size: 16px; font-style: normal; vertical-align: -1px; }
 .dkcatalog .dkmdeck { cursor: pointer; }
 .dkcatalog .dkmdeck::after {
   content: "";
@@ -5106,3 +5106,84 @@ body {
   .dkeditor .dkback { display: none; }
   .dkeditor .dkpreview { display: none; }
 }
+
+/* ================================================================
+ * v10 · 手牌双模式 + 灵能槽（用户 2026-12-02，参考阴阳师百闻牌）
+ *   ① 手牌两种模式：点手牌区 → 居中放大；点屏幕其他位置 → 收进右下角小牌叠；
+ *      （按钮 / 场上发动 / 弹窗 / 战报这类操作点击不收起）
+ *   ② 灵能以玉槽形式显示（不再用数字），亮槽 = 可用，空槽 = 上限，
+ *      超出上限的灵能用暖色溢出槽。
+ * ================================================================ */
+
+/* ---- 灵能槽 ---- */
+.enrow { height: auto; gap: 7px; }
+.elabel {
+  flex: 0 0 auto;
+  font-size: 9px;
+  letter-spacing: .18em;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.eslots { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.eslot {
+  display: block;
+  width: 15px;
+  height: 18px;
+  border-radius: 4px 4px 7px 7px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
+  transition: background .18s ease, border-color .18s ease;
+}
+.eslot.on {
+  border-color: rgba(110, 124, 84, .85);
+  background: linear-gradient(180deg, #a8bd8d, #71855b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 4px rgba(84, 92, 56, .35);
+}
+.eslot.over {
+  border-color: rgba(157, 68, 51, .72);
+  background: linear-gradient(180deg, #d8a35e, #b9773e);
+}
+.eover {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent-2);
+}
+/* 左栏紧凑档：槽位小一号 */
+.rail-left .eslot { width: 13px; height: 16px; }
+
+/* ---- 手牌收起态：右下角小牌叠（点开展开） ---- */
+.handmini {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 13px 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: linear-gradient(145deg, rgba(251, 248, 241, .94), rgba(239, 231, 213, .9));
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(52, 40, 24, .12), inset 0 1px rgba(255, 255, 255, .8);
+  transition: transform .15s ease, border-color .15s ease;
+  user-select: none;
+  flex: 0 0 auto;
+}
+.handmini:hover { transform: translateY(-2px); border-color: var(--accent); }
+.hmstack { position: relative; width: 27px; height: 37px; display: block; flex: 0 0 auto; }
+.hmstack i {
+  position: absolute;
+  inset: 0;
+  transform: translate(calc(var(--i, 0) * 2.5px), calc(var(--i, 0) * -2.5px))
+    rotate(calc(var(--i, 0) * 1.6deg));
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background:
+    repeating-linear-gradient(45deg, rgba(84, 62, 34, .08) 0 3px, transparent 3px 6px),
+    linear-gradient(160deg, #f7f0e1, #e6dcc5);
+  box-shadow: 0 1px 3px rgba(52, 40, 24, .18);
+}
+.hminfo { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.hminfo b { font-size: 16px; font-variant-numeric: tabular-nums; color: var(--text); }
+.hminfo i { font-style: normal; font-size: 9px; letter-spacing: .16em; color: var(--faint); }
+
+/* ---- 展开态：手牌居中（收起态不渲染 handwrap，不冲突） ---- */
+.dock .hand { justify-content: center; }

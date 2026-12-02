@@ -389,6 +389,11 @@ export class UI {
       `<button type="button" class="logtab" id="logtab" title="战报">${this.logOpen ? '收起' : '战 报'}</button>`,
     );
 
+    /*
+     * 手牌双模式：展开 / 收起。响应或共鸣挂着时强制展开 ——
+     * 此刻手牌里可能正有要响应的牌，收起来玩家就找不到了。
+     */
+    const handOpen = this.handOpen || !!this.pending || !!this.resonPending;
     // 底：手牌坞（响应条 / 共鸣条与手牌共用同一块底板）
     parts.push('<div class="dock">');
     parts.push('<div class="dockmain">');
@@ -396,16 +401,19 @@ export class UI {
     if (this.resonPending) parts.push(this.resonanceBar());
     const think = this.thinkingBar();
     if (think) parts.push(think);
-    parts.push(`<div class="handwrap">
-      <div class="handlabel"><span>手牌</span><b>${viewHand.length}</b>${
-        this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 右键 / 长按看全文</i>'
-      }</div>
-      <div class="hand">${viewHand.map((c, i) => this.cardHtml(c, me, canAct, i, viewHand.length)).join('') || '<span class="empty">空</span>'}</div>
-    </div>`);
+    if (handOpen) {
+      parts.push(`<div class="handwrap">
+        <div class="handlabel"><span>手牌</span><b>${viewHand.length}</b>${
+          this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 点空白处收起 · 右键 / 长按看全文</i>'
+        }</div>
+        <div class="hand">${viewHand.map((c, i) => this.cardHtml(c, me, canAct, i, viewHand.length)).join('') || '<span class="empty">空</span>'}</div>
+      </div>`);
+    }
     parts.push('</div>');
 
-    // 右下：区域（我方/对方 各一套：墓地大、除外小）+ 行动
+    // 右下：手牌收起时的小牌叠 + 区域（我方/对方 各一套：墓地大、除外小）+ 行动
     parts.push(`<div class="docktools">
+      ${handOpen ? '' : this.handMiniHtml(viewHand)}
       ${this.dockZonesHtml()}
       <div class="dtacts">
         <button class="btn atkbtn" id="atk" title="${esc(this.atkTip(me))}" ${this.canAttack() ? '' : 'disabled'}>攻击 · ${this.totalAtk(me)}</button>
@@ -603,7 +611,6 @@ export class UI {
       </div>
       <div class="pnums">
         <span class="pn" title="${esc(this.atkTip(p))}"><b class="atk">${this.totalAtk(p)}</b><i>攻击</i></span>
-        <span class="pn" title="灵能 ${ps.energy}/${ps.energyMax}（不结转）"><b class="en">${ps.energy}</b><i>灵能</i></span>
         <span class="pn" title="牌堆剩余 ${ps.deck.length} 张"><b>${ps.deck.length}</b><i>牌堆</i></span>
         ${this.tiersHtml(ps.tiers)}
       </div>
@@ -661,15 +668,21 @@ export class UI {
     </div>`;
   }
 
-  /** 灵能：点阵（每点一个墨点）。超过上限的部分（可以攒）用 +n 标出来 */
+  /**
+   * 灵能槽（用户 2026-12-02：灵能以槽位形式显示，不要数字）。
+   * 上限 = 槽位总数；亮槽 = 当前可用；超出上限的灵能（gainEnergy 可攒）
+   * 用暖色溢出槽表示（最多画 4 枚，再多以 +n 收尾）。具体数值在悬停提示里。
+   */
   private energyHtml(p: PlayerId): string {
     const ps = this.st.p[p];
     const max = Math.max(1, ps.energyMax);
     const lit = Math.min(ps.energy, max);
     const over = Math.max(0, ps.energy - max);
-    const pips = Array.from({ length: max }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('');
-    return `<div class="enrow" title="灵能 ${ps.energy}/${ps.energyMax}">
-      <span class="pips">${pips}</span>${over > 0 ? `<span class="over">+${over}</span>` : ''}
+    const slots = Array.from({ length: max }, (_, i) => `<i class="eslot${i < lit ? ' on' : ''}"></i>`).join('');
+    const overSlots = Array.from({ length: Math.min(over, 4) }, () => '<i class="eslot over on"></i>').join('');
+    return `<div class="enrow" title="灵能 ${ps.energy}/${ps.energyMax}（回合开始回满、回合结束清零；普通攻击也消耗 1 点，迅捷可免）">
+      <span class="elabel">灵能</span>
+      <span class="eslots">${slots}${overSlots}</span>${over > 4 ? `<span class="eover">+${over - 4}</span>` : ''}
     </div>`;
   }
 
@@ -943,6 +956,59 @@ export class UI {
       });
       el.addEventListener('touchcancel', () => clearTimeout(timer));
     });
+  }
+
+  /**
+   * 手牌双模式的模式切换（document 级 capture 监听，构造器里绑一次）。
+   *
+   *  - 点在手牌区（展开态的手牌 / 收起态的小牌叠）→ 展开；
+   *  - 点在其他任何地方 → 收起。例外：按钮、场上「发动」、弹窗、战报抽屉、
+   *    骰子提示这些「操作类」点击不收起 —— 收起是"收起来看战场"，
+   *    不是打断操作。
+   * 连锁响应 / 共鸣询问挂着时不允许收起（手牌里可能正有要响应的牌）。
+   */
+  private onGlobalHandClick(ev: MouseEvent): void {
+    if (!this.net?.view) return;
+    if (this.modalOpen) return;
+    if (this.st.gameOver != null) return;
+    if (this.pending || this.resonPending) {
+      if (!this.handOpen) this.handOpen = true;
+      return;
+    }
+    const t = ev.target as HTMLElement | null;
+    if (!t || typeof t.closest !== 'function') return;
+    // 点在手牌区（无论哪种形态）→ 展开
+    if (t.closest('.handwrap, .handmini')) {
+      if (!this.handOpen) {
+        this.handOpen = true;
+        this.render();
+      }
+      return;
+    }
+    // 操作类点击不收起
+    if (
+      t.closest(
+        'button, .act, .modal, .overlay, .dkdetail, .respbar, .lograil, .logtab, .dicetoast, .deckwrap, .modalrestore',
+      )
+    )
+      return;
+    if (!this.handOpen) return;
+    this.handOpen = false;
+    this.render();
+  }
+
+  /** 收起态的右下角小牌叠（卡背小叠 + 张数），点击展开 */
+  private handMiniHtml(viewHand: CardId[]): string {
+    const n = viewHand.length;
+    const layers = Math.min(n, 5);
+    const stack = Array.from(
+      { length: layers },
+      (_, i) => `<i style="--i:${layers - 1 - i}"></i>`,
+    ).join('');
+    return `<div class="handmini" title="点击展开手牌">
+      <span class="hmstack">${stack}</span>
+      <span class="hminfo"><b>${n}</b><i>手牌</i></span>
+    </div>`;
   }
 
   /** 完整卡面（大卡预览）：长文本、关键词、数值都在这里看全 */
