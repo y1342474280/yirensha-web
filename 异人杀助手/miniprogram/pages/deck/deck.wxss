@@ -1,0 +1,432 @@
+/* pages/deck/deck.wxss - 卡组列表样式
+   古风 · 仙侠 · 水墨 —— 卷轴卡组 · 金玉进度 · 朱砂金钮 */
+
+.deck-page {
+  padding: var(--space-md) var(--space-md) var(--space-xl);
+}
+
+/* ---------- 顶部 ---------- */
+.deck-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-md);
+}
+
+.header-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.header-title {
+  font-size: 44rpx;
+  font-weight: bold;
+  color: var(--accent-gold);
+  letter-spacing: 4rpx;
+}
+
+.header-sub {
+  font-size: 24rpx;
+  color: var(--text-muted);
+  margin-top: 4rpx;
+  letter-spacing: 1rpx;
+  opacity: 0.75;
+}
+
+.create-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-lg);
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  border-radius: var(--radius-md);
+  font-size: 28rpx;
+  font-weight: bold;
+  box-shadow: var(--shadow-ink);
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+  letter-spacing: 2rpx;
+  border: 1rpx solid var(--accent-ink);
+}
+
+.create-btn:active {
+  transform: scale(0.95);
+  opacity: 0.9;
+  box-shadow: var(--shadow-card);
+}
+
+.create-icon {
+  font-size: 36rpx;
+  line-height: 1;
+  font-weight: bold;
+}
+
+/* ---------- 规则提示 ---------- */
+.rule-tip {
+  background:
+    linear-gradient(90deg, rgba(58, 53, 48, 0.03) 0%, transparent 100%),
+    var(--bg-card);
+  border: 1rpx solid var(--border-subtle);
+  border-left: 4rpx solid var(--accent-gold);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-lg);
+  box-shadow: var(--shadow-ink);
+}
+
+.rule-text {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  line-height: 1.7;
+  letter-spacing: 1rpx;
+}
+
+/* ---------- 卡组列表 ---------- */
+.deck-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.deck-card {
+  background:
+    linear-gradient(180deg, rgba(58, 53, 48, 0.02) 0%, transparent 6%, transparent 94%, rgba(58, 53, 48, 0.02) 100%),
+    var(--bg-card);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  box-shadow: var(--shadow-card);
+  transition: all 0.25s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.deck-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--space-md);
+  right: var(--space-md);
+  height: 2rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.5;
+}
+
+.deck-card:active {
+  background:
+    linear-gradient(180deg, rgba(58, 53, 48, 0.03) 0%, transparent 6%, transparent 94%, rgba(58, 53, 48, 0.03) 100%),
+    var(--bg-card-hover);
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-elevated);
+}
+
+/* 卡组头部 */
+.deck-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-md);
+  transition: all 0.2s ease;
+}
+
+.deck-card-header:active {
+  opacity: 0.7;
+}
+
+.deck-name-row {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.deck-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--accent-gold), var(--accent-gold-dim));
+  color: var(--text-inverse);
+  font-size: 34rpx;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: var(--space-md);
+  flex-shrink: 0;
+  border: 1rpx solid var(--accent-gold);
+  box-shadow: var(--shadow-ink);
+}
+
+.deck-name-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.deck-name {
+  font-size: 34rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 2rpx;
+}
+
+.deck-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: 6rpx;
+}
+
+.deck-status {
+  font-size: 20rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 4rpx;
+  flex-shrink: 0;
+  letter-spacing: 1rpx;
+  border: 1rpx solid transparent;
+}
+
+.deck-status.progress {
+  color: var(--accent-gold);
+  background: rgba(168, 138, 74, 0.1);
+  border-color: rgba(168, 138, 74, 0.22);
+}
+
+.deck-status.complete {
+  color: var(--accent-jade);
+  background: rgba(58, 122, 85, 0.1);
+  border-color: rgba(58, 122, 85, 0.22);
+}
+
+.deck-date {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  letter-spacing: 1rpx;
+}
+
+.deck-arrow {
+  font-size: 44rpx;
+  color: var(--accent-gold);
+  flex-shrink: 0;
+  margin-left: var(--space-sm);
+}
+
+/* 数量统计 */
+.deck-stats {
+  display: flex;
+  align-items: center;
+  background: var(--bg-input);
+  border-radius: var(--radius-md);
+  padding: var(--space-md) 0;
+  margin-bottom: var(--space-md);
+  border: 1rpx solid var(--border-subtle);
+  box-shadow: inset 0 0 16rpx rgba(58, 53, 48, 0.03);
+}
+
+.stat-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat-num-row {
+  display: flex;
+  align-items: baseline;
+}
+
+.stat-value {
+  font-size: 40rpx;
+  font-weight: bold;
+  color: var(--accent-gold);
+  line-height: 1.2;
+  font-family: "STKaiti", "KaiTi", serif;
+}
+
+.stat-value.value-complete {
+  color: var(--accent-jade);
+}
+
+.stat-suffix {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  margin-left: 4rpx;
+}
+
+.stat-name {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  margin-top: 6rpx;
+  letter-spacing: 1rpx;
+}
+
+.stat-divider {
+  width: 1rpx;
+  height: 56rpx;
+  background: linear-gradient(180deg, transparent, var(--border-default), transparent);
+}
+
+/* 进度条 —— 金色渐变 -> 灵玉绿渐变 */
+.progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.progress-bar {
+  flex: 1;
+  height: 12rpx;
+  background: var(--bg-input);
+  border-radius: 6rpx;
+  overflow: hidden;
+  border: 1rpx solid var(--border-subtle);
+  box-shadow: inset 0 1rpx 3rpx rgba(58, 53, 48, 0.1);
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-gold-dim), var(--accent-gold));
+  border-radius: 6rpx;
+  transition: width 0.4s ease;
+  box-shadow: 0 0 8rpx rgba(168, 138, 74, 0.3);
+  position: relative;
+}
+
+.progress-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3rpx;
+  background: linear-gradient(90deg, transparent, rgba(250, 246, 238, 0.3), transparent);
+  border-radius: 6rpx;
+}
+
+.progress-fill.fill-complete {
+  background: linear-gradient(90deg, #2d6b48, var(--accent-jade));
+  box-shadow: 0 0 8rpx rgba(58, 122, 85, 0.3);
+}
+
+.progress-text {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  font-weight: bold;
+  min-width: 64rpx;
+  text-align: right;
+  letter-spacing: 1rpx;
+}
+
+/* 操作按钮 */
+.deck-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.action-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm) 0;
+  border-radius: var(--radius-md);
+  font-size: 28rpx;
+  font-weight: 500;
+  transition: all 0.25s ease;
+  letter-spacing: 2rpx;
+}
+
+.action-btn:active {
+  transform: scale(0.97);
+}
+
+.edit-btn {
+  background: var(--bg-elevated);
+  color: var(--accent-gold);
+  border: 1rpx solid rgba(168, 138, 74, 0.3);
+  box-shadow: var(--shadow-ink);
+}
+
+.delete-btn {
+  background: var(--bg-elevated);
+  color: var(--accent-crimson);
+  border: 1rpx solid rgba(154, 51, 40, 0.22);
+  box-shadow: var(--shadow-ink);
+}
+
+/* ---------- 空状态 ---------- */
+.deck-empty {
+  padding: 140rpx 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.deck-empty::before {
+  content: '';
+  position: absolute;
+  top: 25%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 320rpx;
+  height: 320rpx;
+  background:
+    radial-gradient(circle, rgba(168, 138, 74, 0.06) 0%, transparent 60%),
+    radial-gradient(circle at 40% 40%, rgba(154, 51, 40, 0.04) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+.deck-empty .empty-icon {
+  font-size: 96rpx;
+  color: var(--accent-gold-dim);
+  margin-bottom: var(--space-md);
+  opacity: 0.5;
+  position: relative;
+  z-index: 1;
+}
+
+.deck-empty .empty-text {
+  font-size: 32rpx;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-xs);
+  letter-spacing: 3rpx;
+  position: relative;
+  z-index: 1;
+}
+
+.deck-empty .empty-sub {
+  font-size: 24rpx;
+  color: var(--text-muted);
+  margin-bottom: var(--space-lg);
+  letter-spacing: 1rpx;
+  position: relative;
+  z-index: 1;
+}
+
+.empty-create-btn {
+  padding: var(--space-sm) var(--space-xl);
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  border-radius: var(--radius-md);
+  font-size: 28rpx;
+  font-weight: bold;
+  box-shadow: var(--shadow-ink);
+  transition: all 0.25s ease;
+  letter-spacing: 3rpx;
+  border: 1rpx solid var(--accent-ink);
+  position: relative;
+  z-index: 1;
+}
+
+.empty-create-btn:active {
+  transform: scale(0.97);
+  opacity: 0.9;
+  box-shadow: var(--shadow-card);
+}

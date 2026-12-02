@@ -1,0 +1,3 @@
+# 源图目录不上传：部署时只发 opt/ 下的压缩版（tools/opt_hero_art.mjs 产出）
+heroes/portrait/
+heroes/avatar/

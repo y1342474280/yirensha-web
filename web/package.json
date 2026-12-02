@@ -1,0 +1,27 @@
+{
+  "name": "kapai-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/opt_hero_art.mjs && node tools/gen_hero_art.mjs && esbuild src/main.ts --bundle --format=iife --target=es2020 --outfile=dist/bundle.js",
+    "build:worker": "npm run build && node tools/gen_assets.mjs && esbuild src/worker/index.ts --bundle --format=esm --target=es2022 --outfile=dist/worker.js",
+    "cards": "python tools/gen_cards.py",
+    "test": "esbuild tests/run.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/test.mjs && node dist/test.mjs",
+    "test:net": "esbuild tests/net.test.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/nettest.mjs && node dist/nettest.mjs",
+    "stress": "esbuild tests/stress.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/stress.mjs && node dist/stress.mjs",
+    "fuzz": "esbuild tests/fuzz.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/fuzz.mjs && node dist/fuzz.mjs 200",
+    "smoke": "node tools/smoke.mjs",
+    "drive": "esbuild tests/net-drive.ts --bundle --format=esm --platform=node --target=node18 --external:playwright-core --outfile=dist/netdrive.mjs && node dist/netdrive.mjs",
+    "inventory": "esbuild tools/inventory.ts --bundle --format=esm --platform=node --outfile=dist/inv.mjs && node dist/inv.mjs",
+    "check": "tsc --noEmit",
+    "art": "node tools/gen_hero_art.mjs",
+    "art:opt": "node tools/opt_hero_art.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright-core": "^1.64.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.151.3"
+  }
+}

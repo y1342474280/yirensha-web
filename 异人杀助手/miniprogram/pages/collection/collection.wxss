@@ -1,0 +1,428 @@
+/* pages/collection/collection.wxss - 收藏列表样式
+   古风 · 仙侠 · 水墨 —— 墨韵卡牌 · 金辉英雄 · 水墨空境 */
+
+.collection-page {
+  padding: var(--space-md) var(--space-md) var(--space-xl);
+}
+
+/* ============ 顶部 Tab ============ */
+.tab-bar {
+  position: relative;
+  display: flex;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: 8rpx;
+  margin-bottom: var(--space-md);
+  border: 1rpx solid var(--border-default);
+  box-shadow: var(--shadow-card);
+}
+
+.tab-item {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm) 0;
+  border-radius: var(--radius-md);
+  transition: color 0.25s ease;
+}
+
+.tab-text {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: color 0.25s ease;
+  letter-spacing: 2rpx;
+}
+
+.tab-sub {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  margin-top: 4rpx;
+  transition: color 0.25s ease;
+  letter-spacing: 1rpx;
+}
+
+.tab-item.active .tab-text {
+  color: var(--accent-gold);
+}
+
+.tab-item.active .tab-sub {
+  color: var(--accent-gold-dim);
+}
+
+.tab-indicator {
+  position: absolute;
+  z-index: 1;
+  top: 8rpx;
+  left: 0;
+  width: 50%;
+  height: calc(100% - 16rpx);
+  background:
+    linear-gradient(135deg, rgba(168,138,74,0.16), rgba(168,138,74,0.06));
+  border: 1rpx solid var(--accent-gold);
+  border-radius: var(--radius-md);
+  transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-sizing: border-box;
+  box-shadow: 0 2rpx 12rpx rgba(168,138,74,0.15);
+}
+
+/* ============ 面板 ============ */
+.tab-panel {
+  animation: panelFadeIn 0.3s ease;
+}
+
+@keyframes panelFadeIn {
+  from { opacity: 0; transform: translateY(12rpx); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ============ 卡牌收藏 —— 墨韵底 + 分类色边框 ============ */
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.collect-card {
+  display: flex;
+  background:
+    linear-gradient(180deg, rgba(58,53,48,0.02) 0%, transparent 8%, transparent 92%, rgba(58,53,48,0.02) 100%),
+    var(--bg-card);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  transition: all 0.25s ease;
+}
+
+.collect-card:active {
+  box-shadow: var(--shadow-elevated), inset 0 0 24rpx rgba(58,53,48,0.02);
+}
+
+.card-tier-strip {
+  width: 6rpx;
+  flex-shrink: 0;
+  box-shadow: 2rpx 0 12rpx rgba(58,53,48,0.1);
+}
+
+.card-main {
+  flex: 1;
+  padding: var(--space-md);
+  min-width: 0;
+}
+
+.card-top {
+  display: flex;
+  align-items: center;
+}
+
+.card-tier-badge {
+  flex-shrink: 0;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: bold;
+  color: var(--text-inverse);
+  margin-right: var(--space-sm);
+  box-shadow: var(--shadow-card);
+}
+
+.card-name-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-sm);
+}
+
+.card-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 2rpx;
+}
+
+.card-cat-tag {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 4rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+  letter-spacing: 1rpx;
+}
+
+.cat-icon {
+  font-size: 22rpx;
+}
+
+.remove-btn {
+  flex-shrink: 0;
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: all 0.2s ease;
+}
+
+.remove-btn:active {
+  background: rgba(154,51,40,0.1);
+  transform: scale(1.1);
+}
+
+.remove-icon {
+  font-size: 26rpx;
+  color: var(--text-muted);
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-sm);
+  padding-left: calc(44rpx + var(--space-sm));
+}
+
+.meta-item {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  letter-spacing: 1rpx;
+}
+
+.meta-divider {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  margin: 0 8rpx;
+  opacity: 0.5;
+}
+
+.meta-value {
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+
+.card-effect {
+  margin-top: var(--space-sm);
+  padding-left: calc(44rpx + var(--space-sm));
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  letter-spacing: 1rpx;
+}
+
+/* ============ 英雄收藏 —— 金色渐变底 ============ */
+.hero-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.collect-hero {
+  background:
+    radial-gradient(circle at 90% 10%, rgba(168,138,74,0.06) 0%, transparent 50%),
+    linear-gradient(160deg, var(--bg-card) 0%, var(--bg-elevated) 100%);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card), inset 0 0 32rpx rgba(58,53,48,0.02);
+  overflow: hidden;
+  position: relative;
+  transition: all 0.25s ease;
+}
+
+.collect-hero::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.5;
+}
+
+.collect-hero:active {
+  box-shadow: var(--shadow-elevated), inset 0 0 32rpx rgba(168,138,74,0.03);
+}
+
+.hero-main {
+  padding: var(--space-md);
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+}
+
+.hero-avatar {
+  flex-shrink: 0;
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--accent-gold), var(--accent-gold-dim));
+  color: var(--text-inverse);
+  font-size: 26rpx;
+  font-weight: bold;
+  letter-spacing: -1rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: var(--space-md);
+  overflow: hidden;
+  border: 1rpx solid var(--accent-gold);
+  box-shadow: 0 4rpx 16rpx rgba(168,138,74,0.25);
+}
+
+.hero-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.hero-name-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.hero-name {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  letter-spacing: 2rpx;
+}
+
+.hero-title {
+  font-size: 24rpx;
+  color: var(--accent-gold);
+  margin-left: 6rpx;
+  opacity: 0.8;
+  font-style: italic;
+  letter-spacing: 1rpx;
+}
+
+.hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 8rpx;
+}
+
+.hero-tag {
+  padding: 2rpx 14rpx;
+  border-radius: 4rpx;
+  background: rgba(168,138,74,0.1);
+  color: var(--accent-gold);
+  font-size: 20rpx;
+  border: 1rpx solid rgba(168,138,74,0.25);
+  letter-spacing: 1rpx;
+}
+
+.hero-stats {
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-md);
+  border: 1rpx solid var(--border-subtle);
+  box-shadow: inset 0 0 20rpx rgba(58,53,48,0.02);
+}
+
+.stat-block {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat-block .stat-num {
+  font-size: 30rpx;
+  font-weight: bold;
+  line-height: 1.2;
+  font-family: "STKaiti", "KaiTi", serif;
+}
+
+.stat-block .stat-label {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  margin-top: 4rpx;
+  letter-spacing: 1rpx;
+}
+
+.stat-divider {
+  width: 1rpx;
+  height: 48rpx;
+  background: linear-gradient(180deg, transparent, var(--border-default), transparent);
+  margin: 0 var(--space-sm);
+}
+
+.hero-skill {
+  margin-top: var(--space-sm);
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  letter-spacing: 1rpx;
+}
+
+/* ============ 空状态 —— 水墨意境 ============ */
+.collect-empty {
+  padding: var(--space-xl) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.collect-empty::before {
+  content: '';
+  position: absolute;
+  top: 20%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 320rpx;
+  height: 320rpx;
+  background:
+    radial-gradient(circle, rgba(58,53,48,0.04) 0%, transparent 60%),
+    radial-gradient(circle at 40% 40%, rgba(154,51,40,0.02) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+.empty-icon {
+  font-size: 88rpx;
+  color: var(--accent-gold);
+  opacity: 0.4;
+  margin-bottom: var(--space-sm);
+  position: relative;
+  z-index: 1;
+}
+
+.empty-text {
+  font-size: 28rpx;
+  color: var(--text-muted);
+  letter-spacing: 3rpx;
+  position: relative;
+  z-index: 1;
+}
+
+.empty-sub {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  margin-top: var(--space-xs);
+  opacity: 0.7;
+  letter-spacing: 1rpx;
+  position: relative;
+  z-index: 1;
+}

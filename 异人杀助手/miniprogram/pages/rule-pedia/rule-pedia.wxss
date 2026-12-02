@@ -1,0 +1,465 @@
+/* pages/rule-pedia/rule-pedia.wxss - 规则图鉴样式
+   古风 · 仙侠 · 水墨 —— 金辉Tab · 卷轴折叠 · 朱砂分组 */
+
+.rule-page {
+  padding: var(--space-md) var(--space-md) var(--space-xl);
+}
+
+/* ============ 顶部 Tab ============ */
+.tab-bar {
+  position: relative;
+  display: flex;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: 8rpx;
+  margin-bottom: var(--space-md);
+  border: 1rpx solid var(--border-default);
+  box-shadow: var(--shadow-card);
+}
+
+.tab-item {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm) 0;
+  border-radius: var(--radius-md);
+  transition: color 0.25s ease;
+}
+
+.tab-text {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: color 0.25s ease;
+  letter-spacing: 2rpx;
+}
+
+.tab-sub {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  margin-top: 4rpx;
+  transition: color 0.25s ease;
+  letter-spacing: 1rpx;
+}
+
+.tab-item.active .tab-text {
+  color: var(--accent-gold);
+}
+
+.tab-item.active .tab-sub {
+  color: var(--accent-gold-dim);
+}
+
+/* 滑动指示器 —— 金色质感 */
+.tab-indicator {
+  position: absolute;
+  z-index: 1;
+  top: 8rpx;
+  left: 0;
+  width: 50%;
+  height: calc(100% - 16rpx);
+  background:
+    linear-gradient(135deg, rgba(168,138,74,0.16), rgba(168,138,74,0.06));
+  border: 1rpx solid var(--accent-gold);
+  border-radius: var(--radius-md);
+  transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-sizing: border-box;
+  box-shadow: 0 2rpx 12rpx rgba(168,138,74,0.15);
+}
+
+/* Tab 激活态金色下划线 */
+.tab-item.active::after {
+  content: '';
+  position: absolute;
+  bottom: 2rpx;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 48rpx;
+  height: 3rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  border-radius: 2rpx;
+  z-index: 3;
+}
+
+/* ============ 面板通用 ============ */
+.tab-panel {
+  animation: panelFadeIn 0.3s ease;
+}
+
+@keyframes panelFadeIn {
+  from { opacity: 0; transform: translateY(12rpx); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.panel-intro {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md);
+  background: rgba(53,106,122,0.06);
+  border-left: 4rpx solid var(--accent-cyan);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 20rpx rgba(53,106,122,0.03);
+}
+
+.panel-intro-icon {
+  font-size: 28rpx;
+  color: var(--accent-cyan);
+  font-weight: bold;
+}
+
+.panel-intro-text {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  flex: 1;
+  letter-spacing: 1rpx;
+}
+
+/* ============ 核心规则：折叠面板 —— 卷轴展开感 ============ */
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.rule-section {
+  background:
+    linear-gradient(180deg, rgba(58,53,48,0.02) 0%, transparent 6%, transparent 94%, rgba(58,53,48,0.02) 100%),
+    var(--bg-card);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  position: relative;
+}
+
+.rule-section.expanded {
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-elevated), inset 0 0 32rpx rgba(168,138,74,0.03);
+}
+
+/* 卷轴展开顶部笔触线 */
+.rule-section.expanded::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--space-md);
+  right: var(--space-md);
+  height: 2rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.6;
+  z-index: 2;
+}
+
+/* 章节头 */
+.rule-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-md);
+  transition: background 0.2s ease;
+}
+
+.rule-header:active {
+  background: var(--bg-card-hover);
+}
+
+.rule-header-left {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-index {
+  flex-shrink: 0;
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(168,138,74,0.12);
+  color: var(--accent-gold);
+  font-size: 26rpx;
+  font-weight: bold;
+  margin-right: var(--space-sm);
+  border: 1rpx solid rgba(168,138,74,0.25);
+  box-shadow: inset 0 0 12rpx rgba(168,138,74,0.05);
+}
+
+.rule-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.4;
+  letter-spacing: 2rpx;
+}
+
+/* 展开箭头 */
+.rule-arrow {
+  flex-shrink: 0;
+  width: 48rpx;
+  height: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rule-arrow.rotated {
+  transform: rotate(90deg);
+}
+
+.arrow-icon {
+  font-size: 44rpx;
+  color: var(--accent-gold);
+  font-weight: bold;
+  line-height: 1;
+}
+
+/* 折叠内容容器 —— 展开动画核心 */
+.rule-content-wrap {
+  overflow: hidden;
+  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rule-content {
+  padding: 0 var(--space-md) var(--space-md);
+  padding-left: calc(var(--space-md) + 48rpx + var(--space-sm));
+  position: relative;
+}
+
+/* 卷轴内容左侧笔触引导线 */
+.rule-content::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--space-md) + 24rpx);
+  top: 0;
+  bottom: var(--space-md);
+  width: 1rpx;
+  background: linear-gradient(180deg, var(--accent-gold), transparent);
+  opacity: 0.3;
+}
+
+.rule-line {
+  display: flex;
+  align-items: flex-start;
+  padding: var(--space-xs) 0;
+}
+
+.rule-line-dot {
+  flex-shrink: 0;
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: var(--accent-gold);
+  margin-top: 18rpx;
+  margin-right: var(--space-sm);
+  opacity: 0.8;
+  box-shadow: 0 0 8rpx rgba(168,138,74,0.3);
+}
+
+.rule-line-text {
+  flex: 1;
+  font-size: 26rpx;
+  color: var(--text-secondary);
+  line-height: 1.85;
+  letter-spacing: 1rpx;
+}
+
+.rule-empty {
+  font-size: 24rpx;
+  color: var(--text-muted);
+  font-style: italic;
+  padding: var(--space-sm) 0;
+  letter-spacing: 1rpx;
+}
+
+/* ============ 词条词典 ============ */
+.term-search-bar {
+  margin-bottom: var(--space-sm);
+}
+
+.search-icon {
+  font-size: 34rpx;
+  color: var(--text-muted);
+  margin-right: var(--space-sm);
+}
+
+.search-input {
+  flex: 1;
+  padding: var(--space-sm) 0;
+  color: var(--text-primary);
+  font-size: 28rpx;
+  letter-spacing: 1rpx;
+}
+
+.search-placeholder {
+  color: var(--text-muted);
+}
+
+.search-clear {
+  font-size: 28rpx;
+  color: var(--text-muted);
+  padding: 0 var(--space-xs);
+}
+
+.search-result-tip {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  padding: 0 var(--space-xs) var(--space-sm);
+  letter-spacing: 1rpx;
+}
+
+.term-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.term-group {
+  background: var(--bg-card);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+
+.term-group-header {
+  display: flex;
+  align-items: center;
+  padding: var(--space-md);
+  background:
+    linear-gradient(90deg, rgba(154,51,40,0.1) 0%, rgba(154,51,40,0.02) 50%, transparent 100%);
+  border-bottom: 1rpx solid var(--border-default);
+  position: relative;
+}
+
+.term-group-header::after {
+  content: '';
+  position: absolute;
+  bottom: -1rpx;
+  left: var(--space-md);
+  right: var(--space-md);
+  height: 1rpx;
+  background: linear-gradient(90deg, var(--accent-crimson), transparent);
+  opacity: 0.4;
+}
+
+.term-group-icon {
+  font-size: 28rpx;
+  color: var(--accent-crimson);
+  margin-right: var(--space-sm);
+}
+
+.term-group-title {
+  flex: 1;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--accent-crimson);
+  letter-spacing: 3rpx;
+}
+
+.term-group-count {
+  min-width: 40rpx;
+  height: 40rpx;
+  padding: 0 12rpx;
+  border-radius: 6rpx;
+  background: rgba(154,51,40,0.1);
+  color: var(--accent-crimson);
+  font-size: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(154,51,40,0.25);
+  font-weight: bold;
+  letter-spacing: 1rpx;
+}
+
+.term-group-body {
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+}
+
+.term-item {
+  padding: var(--space-sm) 0;
+  border-bottom: 1rpx dashed var(--border-default);
+}
+
+.term-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.term-item-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6rpx;
+}
+
+.term-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: 2rpx;
+}
+
+.term-desc {
+  font-size: 25rpx;
+  color: var(--text-secondary);
+  line-height: 1.8;
+  letter-spacing: 1rpx;
+}
+
+/* ============ 空状态 —— 水墨意境 ============ */
+.term-empty {
+  padding: var(--space-xl) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.term-empty::before {
+  content: '';
+  position: absolute;
+  top: 20%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 280rpx;
+  height: 280rpx;
+  background: radial-gradient(circle, rgba(58,53,48,0.04) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.empty-icon {
+  font-size: 88rpx;
+  color: var(--text-muted);
+  margin-bottom: var(--space-sm);
+  opacity: 0.4;
+  position: relative;
+  z-index: 1;
+}
+
+.empty-text {
+  font-size: 28rpx;
+  color: var(--text-muted);
+  letter-spacing: 2rpx;
+  position: relative;
+  z-index: 1;
+}
+
+.empty-sub {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  margin-top: var(--space-xs);
+  opacity: 0.7;
+  letter-spacing: 1rpx;
+  position: relative;
+  z-index: 1;
+}

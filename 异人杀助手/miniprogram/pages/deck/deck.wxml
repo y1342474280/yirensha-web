@@ -1,0 +1,102 @@
+<!-- pages/deck/deck.wxml - 卡组列表 -->
+<view class="container deck-page">
+
+  <!-- 顶部：标题 + 新建按钮 -->
+  <view class="deck-header">
+    <view class="header-info">
+      <text class="header-title">我的卡组</text>
+      <text class="header-sub">共 {{deckCount}} 个卡组</text>
+    </view>
+    <view class="create-btn" bindtap="createDeck">
+      <text class="create-icon">+</text>
+      <text>新建卡组</text>
+    </view>
+  </view>
+
+  <!-- 规则提示 -->
+  <view class="rule-tip">
+    <text class="rule-text">主卡组 {{'30'}} 张 + 牌河 {{'5'}} 张 = 35 张 · 同名卡至多 2 张 · 传说卡至多 1 张</text>
+  </view>
+
+  <!-- ============ 卡组列表 ============ -->
+  <view wx:if="{{decks.length > 0}}" class="deck-list">
+
+    <view
+      wx:for="{{decks}}"
+      wx:key="id"
+      class="deck-card"
+    >
+      <!-- 卡组头部（点击进入编辑） -->
+      <view class="deck-card-header" bindtap="editDeck" data-id="{{item.id}}">
+        <view class="deck-name-row">
+          <view class="deck-icon">组</view>
+          <view class="deck-name-wrap">
+            <text class="deck-name">{{item.name}}</text>
+            <view class="deck-meta">
+              <text class="deck-status {{item.isComplete ? 'complete' : 'progress'}}">{{item.statusText}}</text>
+              <text wx:if="{{item.formattedDate}}" class="deck-date">更新于 {{item.formattedDate}}</text>
+            </view>
+          </view>
+        </view>
+        <view class="deck-arrow">›</view>
+      </view>
+
+      <!-- 数量统计 -->
+      <view class="deck-stats">
+        <view class="stat-cell">
+          <view class="stat-num-row">
+            <text class="stat-value">{{item.mainCount}}</text>
+            <text class="stat-suffix">/30</text>
+          </view>
+          <text class="stat-name">主卡组</text>
+        </view>
+        <view class="stat-divider"></view>
+        <view class="stat-cell">
+          <view class="stat-num-row">
+            <text class="stat-value">{{item.riverCount}}</text>
+            <text class="stat-suffix">/5</text>
+          </view>
+          <text class="stat-name">牌河</text>
+        </view>
+        <view class="stat-divider"></view>
+        <view class="stat-cell">
+          <view class="stat-num-row">
+            <text class="stat-value {{item.isComplete ? 'value-complete' : ''}}">{{item.totalCount}}</text>
+            <text class="stat-suffix">/35</text>
+          </view>
+          <text class="stat-name">总计</text>
+        </view>
+      </view>
+
+      <!-- 进度条 -->
+      <view class="progress-wrap">
+        <view class="progress-bar">
+          <view class="progress-fill {{item.isComplete ? 'fill-complete' : ''}}" style="width: {{item.progress}}%;"></view>
+        </view>
+        <text class="progress-text">{{item.progress}}%</text>
+      </view>
+
+      <!-- 操作按钮 -->
+      <view class="deck-actions">
+        <view class="action-btn edit-btn" catchtap="editDeck" data-id="{{item.id}}">
+          <text>编辑</text>
+        </view>
+        <view class="action-btn delete-btn" catchtap="deleteDeck" data-id="{{item.id}}">
+          <text>删除</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 空状态 ============ -->
+  <view wx:else class="empty-state deck-empty">
+    <text class="empty-icon">✧</text>
+    <text class="empty-text">还没有卡组</text>
+    <text class="empty-sub">点击新建开始组建</text>
+    <view class="empty-create-btn" bindtap="createDeck">
+      <text>+ 新建卡组</text>
+    </view>
+  </view>
+
+  <view class="safe-bottom"></view>
+</view>

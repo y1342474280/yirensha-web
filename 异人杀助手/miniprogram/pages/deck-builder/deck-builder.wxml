@@ -1,0 +1,181 @@
+<!-- pages/deck-builder/deck-builder.wxml - 卡组编辑器 -->
+<view class="builder-page">
+
+  <!-- ========== 未找到卡组 ========== -->
+  <view wx:if="{{notFound}}" class="error-state">
+    <text class="error-icon">⚠</text>
+    <text class="error-text">未找到该卡组</text>
+    <text class="error-sub">可能已被删除或链接无效</text>
+    <view class="error-btn" bindtap="goBack">返回上一页</view>
+  </view>
+
+  <block wx:else>
+    <!-- ========== 顶部：卡组名 + 统计 ========== -->
+    <view class="builder-header">
+      <view class="deck-title-row" bindtap="editName">
+        <view class="deck-title-wrap">
+          <text class="deck-title">{{deck.name}}</text>
+          <text class="edit-icon">✎</text>
+        </view>
+        <view wx:if="{{stats.isComplete}}" class="complete-badge">已合规</view>
+      </view>
+
+      <view class="stats-row">
+        <view class="stat-pill {{stats.mainValid ? 'ok' : 'warn'}}">
+          <text class="stat-pill-label">主卡组</text>
+          <text class="stat-pill-num">{{stats.mainCount}}/30</text>
+        </view>
+        <view class="stat-pill {{stats.riverValid ? 'ok' : 'warn'}}">
+          <text class="stat-pill-label">牌河</text>
+          <text class="stat-pill-num">{{stats.riverCount}}/5</text>
+        </view>
+        <view class="stat-pill {{stats.totalValid ? 'ok' : 'warn'}}">
+          <text class="stat-pill-label">合计</text>
+          <text class="stat-pill-num">{{stats.totalCount}}/35</text>
+        </view>
+        <view class="stat-pill legend">
+          <text class="stat-pill-label">传说</text>
+          <text class="stat-pill-num">{{stats.legendCount}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- ========== 规则校验提示区 ========== -->
+    <view wx:if="{{hasViolation}}" class="violation-box">
+      <view class="violation-title">
+        <text class="violation-icon">⚠</text>
+        <text>规则校验未通过</text>
+      </view>
+      <view wx:for="{{violations}}" wx:key="index" class="violation-item">
+        <text class="violation-dot">·</text>
+        <text class="violation-text">{{item.text}}</text>
+      </view>
+    </view>
+
+    <!-- ========== 主卡组区域（可折叠） ========== -->
+    <view class="section">
+      <view class="section-head" bindtap="toggleMain">
+        <view class="section-head-left">
+          <text class="section-bar"></text>
+          <text class="section-title">主卡组</text>
+          <view class="section-count {{stats.mainValid ? 'ok' : 'warn'}}">{{stats.mainCount}}/30</view>
+        </view>
+        <text class="section-arrow {{mainCollapsed ? 'collapsed' : ''}}">∨</text>
+      </view>
+
+      <view wx:if="{{!mainCollapsed}}" class="section-body">
+        <view wx:if="{{mainGroups.length === 0}}" class="empty-zone">
+          <text class="empty-zone-icon">∅</text>
+          <text class="empty-zone-text">暂无卡牌，点击下方“添加卡牌”开始组建</text>
+        </view>
+
+        <view wx:for="{{mainGroups}}" wx:key="id"
+              class="deck-card-item cat-{{item.catKey}} {{item.overLimit ? 'over-limit' : ''}}"
+              data-zone="main" data-id="{{item.id}}"
+              bindtap="onCardAction" bindlongpress="onCardAction">
+          <view class="dc-main">
+            <view class="dc-title-row">
+              <text class="dc-name {{item.isLegend ? 'is-legend' : ''}}">{{item.name}}</text>
+              <text wx:if="{{item.isLegend}}" class="dc-legend">传</text>
+              <text wx:if="{{item.value}}" class="dc-value">{{item.value}}</text>
+              <text class="dc-count">×{{item.count}}</text>
+            </view>
+            <view class="dc-tags">
+              <text class="tag tag-{{item.catKey}}">{{item.catIcon}} {{item.category}}</text>
+              <text wx:if="{{item.subCategory}}" class="tag tag-sub">{{item.subCategory}}</text>
+              <text class="tag tag-tier-{{item.tierNum}}">{{item.tier}}</text>
+            </view>
+            <view wx:if="{{item.overLimit}}" class="dc-warn">
+              <text>超出数量限制（共 {{item.nameTotal}} 张）</text>
+            </view>
+            <view wx:else class="dc-effect">
+              <text wx:for="{{item.effectSegments}}" wx:for-item="seg" wx:key="index" class="effect-seg {{seg.kwClass}}">{{seg.text}}</text>
+            </view>
+          </view>
+          <view class="dc-actions">
+            <view class="dc-btn dc-move" catchtap="moveCard" data-from="main" data-id="{{item.id}}">
+              <text class="dc-btn-icon">⇄</text>
+              <text class="dc-btn-text">牌河</text>
+            </view>
+            <view class="dc-btn dc-del" catchtap="removeCard" data-zone="main" data-id="{{item.id}}">
+              <text class="dc-btn-icon">−</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- ========== 牌河区域 ========== -->
+    <view class="section">
+      <view class="section-head">
+        <view class="section-head-left">
+          <text class="section-bar bar-river"></text>
+          <text class="section-title">牌河</text>
+          <view class="section-count {{stats.riverValid ? 'ok' : 'warn'}}">{{stats.riverCount}}/5</view>
+        </view>
+        <text class="section-hint">长按或点击卡牌可操作</text>
+      </view>
+
+      <view class="section-body">
+        <view wx:if="{{riverGroups.length === 0}}" class="empty-zone">
+          <text class="empty-zone-icon">∅</text>
+          <text class="empty-zone-text">牌河暂无卡牌</text>
+        </view>
+
+        <view wx:for="{{riverGroups}}" wx:key="id"
+              class="deck-card-item cat-{{item.catKey}} {{item.overLimit ? 'over-limit' : ''}}"
+              data-zone="river" data-id="{{item.id}}"
+              bindtap="onCardAction" bindlongpress="onCardAction">
+          <view class="dc-main">
+            <view class="dc-title-row">
+              <text class="dc-name {{item.isLegend ? 'is-legend' : ''}}">{{item.name}}</text>
+              <text wx:if="{{item.isLegend}}" class="dc-legend">传</text>
+              <text wx:if="{{item.value}}" class="dc-value">{{item.value}}</text>
+              <text class="dc-count">×{{item.count}}</text>
+            </view>
+            <view class="dc-tags">
+              <text class="tag tag-{{item.catKey}}">{{item.catIcon}} {{item.category}}</text>
+              <text wx:if="{{item.subCategory}}" class="tag tag-sub">{{item.subCategory}}</text>
+              <text class="tag tag-tier-{{item.tierNum}}">{{item.tier}}</text>
+            </view>
+            <view wx:if="{{item.overLimit}}" class="dc-warn">
+              <text>超出数量限制（共 {{item.nameTotal}} 张）</text>
+            </view>
+            <view wx:else class="dc-effect">
+              <text wx:for="{{item.effectSegments}}" wx:for-item="seg" wx:key="index" class="effect-seg {{seg.kwClass}}">{{seg.text}}</text>
+            </view>
+          </view>
+          <view class="dc-actions">
+            <view class="dc-btn dc-move" catchtap="moveCard" data-from="river" data-id="{{item.id}}">
+              <text class="dc-btn-icon">⇄</text>
+              <text class="dc-btn-text">主卡组</text>
+            </view>
+            <view class="dc-btn dc-del" catchtap="removeCard" data-zone="river" data-id="{{item.id}}">
+              <text class="dc-btn-icon">−</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 规则说明 -->
+    <view class="rule-tip">
+      <text class="rule-tip-text">主卡组 30 + 牌河 5 = 35 张 · 同名卡至多 2 张 · 传说卡（含“·”）至多 1 张</text>
+    </view>
+
+    <!-- 底部占位（避免被固定操作栏遮挡） -->
+    <view class="bottom-spacer"></view>
+
+    <!-- ========== 底部固定操作栏 ========== -->
+    <view class="action-bar safe-bottom">
+      <view class="action-btn add" bindtap="addCard">
+        <text class="action-icon">＋</text>
+        <text>添加卡牌</text>
+      </view>
+      <view class="action-btn saveas" bindtap="onSaveAs">另存为</view>
+      <view class="action-btn save" bindtap="onSave">保存</view>
+      <view class="action-btn clear" bindtap="clearDeck">清空</view>
+    </view>
+  </block>
+
+</view>

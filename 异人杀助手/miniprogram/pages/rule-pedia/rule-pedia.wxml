@@ -1,0 +1,125 @@
+<!-- pages/rule-pedia/rule-pedia.wxml - 规则图鉴 -->
+<view class="container rule-page">
+
+  <!-- 顶部 Tab 切换 -->
+  <view class="tab-bar">
+    <view class="tab-item {{activeTab === 0 ? 'active' : ''}}" bindtap="switchTab" data-tab="0">
+      <text class="tab-text">核心规则</text>
+      <text class="tab-sub">{{ruleCount}}章</text>
+    </view>
+    <view class="tab-item {{activeTab === 1 ? 'active' : ''}}" bindtap="switchTab" data-tab="1">
+      <text class="tab-text">词条词典</text>
+      <text class="tab-sub">{{termCount}}条</text>
+    </view>
+    <view class="tab-indicator" style="left: {{activeTab * 50}}%"></view>
+  </view>
+
+  <!-- ============ 核心规则 ============ -->
+  <view class="tab-panel" wx:if="{{activeTab === 0}}">
+    <view class="panel-intro">
+      <text class="panel-intro-icon">卷</text>
+      <text class="panel-intro-text">通览异人杀核心规则，点击章节可展开 / 收起</text>
+    </view>
+
+    <view class="rule-list">
+      <view
+        wx:for="{{rules}}"
+        wx:key="index"
+        class="rule-section {{item.expanded ? 'expanded' : ''}}"
+      >
+        <!-- 章节标题（可点击） -->
+        <view class="rule-header" bindtap="toggleSection" data-index="{{index}}">
+          <view class="rule-header-left">
+            <view class="rule-index">{{index + 1}}</view>
+            <text class="rule-title">{{item.section}}</text>
+          </view>
+          <view class="rule-arrow {{item.expanded ? 'rotated' : ''}}">
+            <text class="arrow-icon">›</text>
+          </view>
+        </view>
+
+        <!-- 章节内容（折叠面板，带展开动画） -->
+        <view
+          class="rule-content-wrap"
+          style="max-height: {{item.expanded ? (item.wrapHeight || 2000) : 0}}px;"
+        >
+          <view class="rule-content" id="rule-content-{{index}}">
+            <block wx:if="{{item.content.length > 0}}">
+              <view
+                wx:for="{{item.content}}"
+                wx:for-item="line"
+                wx:for-index="li"
+                wx:key="li"
+                class="rule-line"
+              >
+                <view class="rule-line-dot"></view>
+                <text class="rule-line-text">{{line}}</text>
+              </view>
+            </block>
+            <view wx:else class="rule-empty">概览章节，暂无详细条文</view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 词条词典 ============ -->
+  <view class="tab-panel" wx:if="{{activeTab === 1}}">
+    <!-- 搜索栏 -->
+    <view class="search-bar term-search-bar">
+      <text class="search-icon">⌕</text>
+      <input
+        class="search-input"
+        placeholder="搜索词条 / 释义 / 分类"
+        placeholder-class="search-placeholder"
+        value="{{keyword}}"
+        bindinput="onSearch"
+        confirm-type="search"
+      />
+      <text wx:if="{{keyword}}" class="search-clear" bindtap="clearSearch">✕</text>
+    </view>
+
+    <!-- 搜索结果提示 -->
+    <view wx:if="{{keyword}}" class="search-result-tip">
+      共匹配 {{termGroups.length}} 个分类
+    </view>
+
+    <!-- 分组列表 -->
+    <view class="term-list" wx:if="{{termGroups.length > 0}}">
+      <view
+        wx:for="{{termGroups}}"
+        wx:key="category"
+        class="term-group"
+      >
+        <view class="term-group-header">
+          <view class="term-group-icon">◈</view>
+          <text class="term-group-title">{{item.category}}</text>
+          <view class="term-group-count">{{item.items.length}}</view>
+        </view>
+
+        <view class="term-group-body">
+          <view
+            wx:for="{{item.items}}"
+            wx:for-item="term"
+            wx:key="uid"
+            class="term-item"
+          >
+            <view class="term-item-head">
+              <text class="term-name">{{term.name}}</text>
+            </view>
+            <text class="term-desc">{{term.description}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 空状态 -->
+    <view wx:else class="empty-state term-empty">
+      <text class="empty-icon">⌕</text>
+      <text class="empty-text">未找到匹配的词条</text>
+      <text class="empty-sub" wx:if="{{keyword}}">换个关键词试试</text>
+    </view>
+  </view>
+
+  <view class="safe-bottom"></view>
+</view>

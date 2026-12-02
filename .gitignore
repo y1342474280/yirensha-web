@@ -1,0 +1,33 @@
+# 依赖
+node_modules/
+
+# 构建产物与本地运行状态
+web/dist/
+web/.wrangler/
+web/shots/
+__pycache__/
+*.pyc
+
+# Wrangler / Cloudflare 凭据与本地状态（严禁入库）
+.wrangler-home/
+.wrangler/
+.dev.vars
+.env
+
+# 第三方参考仓库（自身带 .git，保留在本地即可）
+references/
+
+# 打包快照、遗留单文件构建
+*.zip
+_main.js
+_site_index.html
+
+# 编辑器与工具本地配置
+.vscode/
+.workbuddy-ai/
+_ui_bak_20261021/
+_archived/
+.git.archived/
+
+# 日志
+*.log

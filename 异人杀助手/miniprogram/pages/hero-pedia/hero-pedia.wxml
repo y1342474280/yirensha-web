@@ -1,0 +1,115 @@
+<!-- pages/hero-pedia/hero-pedia.wxml - 英雄图鉴列表页 -->
+<view class="container pedia-container">
+
+  <!-- 标题区 -->
+  <view class="page-head">
+    <view class="page-head-title">英雄图鉴</view>
+    <view class="page-head-sub">HEROES  CODEX</view>
+    <view class="page-head-line"></view>
+  </view>
+
+  <!-- 搜索栏 -->
+  <view class="search-bar">
+    <text class="search-icon">⌕</text>
+    <input
+      class="search-input"
+      type="text"
+      placeholder="搜索英雄名称或称号"
+      placeholder-class="search-ph"
+      value="{{keyword}}"
+      bindinput="onSearch"
+      confirm-type="search"
+    />
+    <text wx:if="{{keyword}}" class="search-clear" bindtap="onClearSearch">✕</text>
+  </view>
+
+  <!-- 难度筛选 -->
+  <scroll-view class="filter-scroll" scroll-x="true" enhanced="{{true}}" show-scrollbar="{{false}}">
+    <view class="filter-row-inline">
+      <view
+        wx:for="{{difficultyOptions}}"
+        wx:key="value"
+        class="filter-chip diff-chip {{difficultyFilter === item.value ? 'active' : ''}}"
+        data-value="{{item.value}}"
+        bindtap="onDifficultyTap"
+      >{{item.label}}</view>
+    </view>
+  </scroll-view>
+
+  <!-- 标签筛选 -->
+  <scroll-view class="filter-scroll" scroll-x="true" enhanced="{{true}}" show-scrollbar="{{false}}">
+    <view class="filter-row-inline">
+      <view
+        wx:for="{{tagOptions}}"
+        wx:key="*this"
+        class="filter-chip tag-chip {{tagFilter === item ? 'active' : ''}}"
+        data-tag="{{item}}"
+        bindtap="onTagTap"
+      >{{item}}</view>
+    </view>
+  </scroll-view>
+
+  <!-- 结果统计 -->
+  <view class="result-bar">
+    <text class="result-text">共 <text class="result-num">{{filtered.length}}</text> / {{totalCount}} 位英雄</text>
+  </view>
+
+  <!-- 英雄卡片网格 -->
+  <view class="hero-grid" wx:if="{{filtered.length}}">
+    <view
+      wx:for="{{filtered}}"
+      wx:key="id"
+      class="hero-card card-tap {{item._collected ? 'is-collected' : ''}}"
+      data-id="{{item.id}}"
+      bindtap="goDetail"
+    >
+      <!-- 收藏角标 -->
+      <view wx:if="{{item._collected}}" class="collect-mark">★</view>
+
+      <!-- 难度星标 -->
+      <view class="card-diff">
+        <block wx:if="{{item.difficulty > 0}}">
+          <text class="diff-stars">{{item._stars}}</text>
+          <text class="diff-label">{{item._diffLabel}}</text>
+        </block>
+        <text wx:else class="diff-unknown">难度未知</text>
+      </view>
+
+      <!-- 名称 / 称号 -->
+      <view class="card-name">{{item.name}}</view>
+      <view wx:if="{{item.title}}" class="card-title">「{{item.title}}」</view>
+
+      <view class="card-divider"></view>
+
+      <!-- 攻 / 血 -->
+      <view class="card-stats">
+        <view class="stat-pill stat-atk">
+          <text class="pill-icon">⚔</text>
+          <text class="pill-val">{{item.attack}}</text>
+        </view>
+        <view class="stat-pill stat-hp">
+          <text class="pill-icon">♥</text>
+          <text class="pill-val">{{item.hp}}</text>
+        </view>
+      </view>
+
+      <!-- 标签 -->
+      <view class="card-tags" wx:if="{{item._tags.length}}">
+        <text
+          wx:for="{{item._tags}}"
+          wx:for-item="tag"
+          wx:key="*this"
+          class="hero-tag"
+        >{{tag}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty-state" wx:else>
+    <view class="empty-icon">☁</view>
+    <view class="empty-text">未找到符合条件的英雄</view>
+  </view>
+
+  <view class="safe-bottom"></view>
+</view>

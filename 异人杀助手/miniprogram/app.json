@@ -1,0 +1,24 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/hero-pedia/hero-pedia",
+    "pages/hero-detail/hero-detail",
+    "pages/card-pedia/card-pedia",
+    "pages/card-detail/card-detail",
+    "pages/rule-pedia/rule-pedia",
+    "pages/collection/collection",
+    "pages/referee/referee",
+    "pages/deck/deck",
+    "pages/deck-builder/deck-builder"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#f0ebe0",
+    "navigationBarTitleText": "异人杀助手",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f0ebe0",
+    "backgroundTextStyle": "dark"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

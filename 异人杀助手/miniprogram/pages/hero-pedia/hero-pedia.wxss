@@ -1,0 +1,296 @@
+/* pages/hero-pedia/hero-pedia.wxss - 英雄图鉴列表页
+   古风 · 仙侠 · 水墨 —— 墨韵卡片 · 金辉星标 · 印章标签 */
+
+.pedia-container {
+  padding: 0 var(--space-md) var(--space-xl);
+}
+
+/* ---------- 标题区 ---------- */
+.page-head {
+  text-align: center;
+  padding: 48rpx 0 32rpx;
+  position: relative;
+}
+.page-head-title {
+  font-size: 52rpx;
+  font-weight: 900;
+  color: var(--accent-ink);
+  letter-spacing: 8rpx;
+}
+.page-head-sub {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  letter-spacing: 6rpx;
+  margin-top: 6rpx;
+  opacity: 0.75;
+}
+.page-head-line {
+  width: 96rpx;
+  height: 3rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  margin: 20rpx auto 0;
+}
+
+/* ---------- 搜索栏 ---------- */
+.search-bar {
+  position: relative;
+  margin-bottom: var(--space-md);
+}
+.search-ph {
+  color: var(--text-muted);
+}
+.search-clear {
+  position: absolute;
+  right: 24rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 28rpx;
+  color: var(--text-muted);
+  padding: 8rpx;
+  line-height: 1;
+}
+
+/* ---------- 筛选条 ---------- */
+.filter-scroll {
+  width: 100%;
+  white-space: nowrap;
+  margin-bottom: var(--space-sm);
+}
+.filter-row-inline {
+  display: inline-flex;
+  gap: var(--space-sm);
+  padding: 4rpx 0;
+}
+.filter-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 12rpx 28rpx;
+  border-radius: 6rpx;
+  font-size: 24rpx;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-subtle);
+  transition: all 0.25s ease;
+  letter-spacing: 1rpx;
+}
+.filter-chip.active {
+  color: var(--text-inverse);
+  border-color: transparent;
+}
+.diff-chip.active {
+  background: var(--accent-gold);
+  box-shadow: var(--shadow-ink);
+}
+.tag-chip.active {
+  background: var(--accent-jade);
+  box-shadow: var(--shadow-ink);
+}
+
+/* ---------- 结果统计 ---------- */
+.result-bar {
+  padding: var(--space-sm) 4rpx var(--space-md);
+  display: flex;
+  align-items: center;
+}
+.result-text {
+  font-size: 24rpx;
+  color: var(--text-muted);
+  letter-spacing: 1rpx;
+}
+.result-num {
+  color: var(--accent-gold);
+  font-weight: bold;
+  font-size: 28rpx;
+}
+
+/* ---------- 英雄卡片网格 ---------- */
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+
+.hero-card {
+  position: relative;
+  padding: var(--space-md);
+  background:
+    radial-gradient(circle at 80% 10%, rgba(58, 53, 48, 0.03) 0%, transparent 50%),
+    linear-gradient(160deg, var(--bg-card) 0%, var(--bg-elevated) 100%);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  transition: all 0.25s ease;
+}
+.hero-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.6;
+}
+.hero-card:active {
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-elevated);
+}
+.hero-card.is-collected {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-elevated), inset 0 0 32rpx rgba(58, 53, 48, 0.02);
+}
+.hero-card.is-collected::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.5;
+}
+
+.collect-mark {
+  position: absolute;
+  top: 14rpx;
+  right: 14rpx;
+  font-size: 28rpx;
+  color: var(--accent-gold);
+  line-height: 1;
+  z-index: 2;
+}
+
+/* 难度星标 —— 金色发光 */
+.card-diff {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-bottom: 12rpx;
+  min-height: 28rpx;
+}
+.diff-stars {
+  font-size: 20rpx;
+  color: var(--accent-gold);
+  letter-spacing: 3rpx;
+}
+.diff-label {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  letter-spacing: 1rpx;
+}
+.diff-unknown {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  opacity: 0.6;
+  font-style: italic;
+}
+
+/* 名称 / 称号 */
+.card-name {
+  font-size: 36rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  letter-spacing: 3rpx;
+}
+.card-title {
+  font-size: 22rpx;
+  color: var(--accent-gold-dim);
+  margin-top: 6rpx;
+  letter-spacing: 2rpx;
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.card-divider {
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, var(--border-default), transparent);
+  margin: 16rpx 0;
+}
+
+/* 攻 / 血 */
+.card-stats {
+  display: flex;
+  gap: var(--space-sm);
+  margin-bottom: 16rpx;
+}
+.stat-pill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  padding: 10rpx 0;
+  border-radius: var(--radius-sm);
+  border: 1rpx solid var(--border-subtle);
+}
+.stat-atk {
+  background: rgba(154, 51, 40, 0.1);
+  border-color: rgba(154, 51, 40, 0.22);
+}
+.stat-hp {
+  background: rgba(58, 122, 85, 0.1);
+  border-color: rgba(58, 122, 85, 0.22);
+}
+.pill-icon {
+  font-size: 22rpx;
+}
+.stat-atk .pill-icon {
+  color: var(--accent-crimson);
+}
+.stat-hp .pill-icon {
+  color: var(--accent-jade);
+}
+.pill-val {
+  font-size: 30rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  font-family: "STKaiti", "KaiTi", serif;
+}
+
+/* 标签 —— 印章感 */
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+.hero-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 14rpx;
+  border-radius: 4rpx;
+  font-size: 20rpx;
+  background: rgba(168, 138, 74, 0.08);
+  color: var(--accent-gold-dim);
+  border: 1rpx solid rgba(168, 138, 74, 0.22);
+  letter-spacing: 1rpx;
+}
+
+/* ---------- 空状态 —— 水墨意境 ---------- */
+.empty-state {
+  padding: 120rpx 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+.empty-state::before {
+  content: '';
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 300rpx;
+  height: 300rpx;
+  background: radial-gradient(circle, rgba(58, 53, 48, 0.04) 0%, transparent 70%);
+  pointer-events: none;
+}
+.empty-icon {
+  font-size: 96rpx;
+  color: var(--text-muted);
+  opacity: 0.4;
+  line-height: 1;
+  position: relative;
+  z-index: 1;
+}

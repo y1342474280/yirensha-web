@@ -1,0 +1,152 @@
+<!-- pages/card-pedia/card-pedia.wxml - 卡牌图鉴 -->
+
+<!-- 选卡模式提示 -->
+<view class="deck-mode-banner" wx:if="{{deckMode}}">
+  <text class="banner-text">选卡模式：点击加入主卡组 · 长按菜单</text>
+</view>
+
+<view class="pedia-page {{deckMode ? 'has-deck-bar' : ''}}">
+
+  <!-- 顶部筛选区（吸顶） -->
+  <view class="pedia-header">
+
+    <!-- 搜索栏 -->
+    <view class="pedia-search">
+      <text class="search-icon">⌕</text>
+      <input class="search-input"
+             value="{{keyword}}"
+             placeholder="搜索卡牌名称 / 效果"
+             placeholder-class="search-ph"
+             confirm-type="search"
+             bindinput="onSearchInput" />
+      <text wx:if="{{keyword}}" class="search-clear" bindtap="clearSearch">✕</text>
+    </view>
+
+    <!-- 一级分类筛选 -->
+    <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="pedia-chips">
+        <view wx:for="{{categories}}" wx:key="key"
+              class="pedia-chip chip-{{item.key}} {{category === item.label ? 'active' : ''}}"
+              data-type="category" data-val="{{item.label}}"
+              bindtap="onFilterTap">{{item.label}}</view>
+      </view>
+    </scroll-view>
+
+    <!-- 二级分类筛选（根据一级分类动态显示） -->
+    <scroll-view wx:if="{{subCategories.length}}" scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="pedia-chips">
+        <view class="pedia-chip chip-{{catKey}} {{subCategory === '全部' ? 'active' : ''}}"
+              data-type="sub" data-val="全部"
+              bindtap="onFilterTap">全部</view>
+        <view wx:for="{{subCategories}}" wx:key="*this"
+              class="pedia-chip chip-{{catKey}} {{subCategory === item ? 'active' : ''}}"
+              data-type="sub" data-val="{{item}}"
+              bindtap="onFilterTap">{{item}}</view>
+      </view>
+    </scroll-view>
+
+    <!-- 等阶筛选 -->
+    <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="pedia-chips">
+        <view wx:for="{{tiers}}" wx:key="key"
+              class="pedia-chip chip-tier-{{item.key}} {{tier === item.label ? 'active' : ''}}"
+              data-type="tier" data-val="{{item.label}}"
+              bindtap="onFilterTap">{{item.label}}</view>
+      </view>
+    </scroll-view>
+
+    <!-- 收藏开关 + 结果统计 -->
+    <view class="filter-meta">
+      <view class="pedia-chip collect-toggle {{onlyCollected ? 'active' : ''}}" bindtap="toggleCollected">
+        <text class="collect-star">{{onlyCollected ? '★' : '☆'}}</text>
+        <text>只看收藏</text>
+      </view>
+      <view class="result-count">
+        <text class="count-num">{{filteredCount}}</text>
+        <text class="count-sep">张</text>
+        <text wx:if="{{!deckMode}}" class="count-label">· 已收藏 {{collectedCount}}</text>
+      </view>
+    </view>
+
+  </view>
+
+  <!-- 卡牌列表 -->
+  <view class="card-list" wx:if="{{filteredCount > 0}}">
+    <view wx:for="{{displayCards}}" wx:key="id"
+          class="card-item cat-{{item.catKey}} {{item.deckCount > 0 ? 'in-deck' : ''}} {{item.deckRiverCount > 0 ? 'in-river' : ''}} {{item.isLegend ? 'is-legend' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="onCardTap"
+          bindlongpress="onCardLongPress">
+      <view class="card-item-inner">
+        <view class="card-item-head">
+          <view class="card-item-titlerow">
+            <text class="card-item-name">{{item.name}}</text>
+            <text wx:if="{{item.isLegend}}" class="legend-badge">传</text>
+            <view wx:if="{{item.value}}" class="card-item-value">{{item.value}}</view>
+          </view>
+          <!-- 选卡模式显示卡组计数 -->
+          <view wx:if="{{deckMode}}" class="card-deck-count {{item.deckCount > 0 ? 'has' : ''}} {{item.deckRiverCount > 0 ? 'has-river' : ''}}">
+            <block wx:if="{{item.deckRiverCount > 0}}">
+              <text class="deck-count-main">{{item.deckMainCount}}</text>
+              <text class="deck-count-sep">/</text>
+              <text class="deck-count-river">{{item.deckRiverCount}}</text>
+              <view class="river-dot"></view>
+            </block>
+            <block wx:else>
+              <text class="deck-count-total">{{item.deckCount}}</text>
+            </block>
+          </view>
+          <!-- 非选卡模式显示收藏 -->
+          <text wx:else class="card-item-collect {{item.collected ? 'on' : ''}}" catchtap="toggleCardCollect" data-id="{{item.id}}">{{item.collected ? '★' : '☆'}}</text>
+        </view>
+        <view class="card-item-tags">
+          <text class="tag tag-{{item.catKey}}">{{item.catIcon}} {{item.category}}</text>
+          <text wx:if="{{item.subCategory}}" class="tag tag-sub">{{item.subCategory}}</text>
+          <text class="tag tag-tier-{{item.tierNum}}">{{item.tier}}</text>
+        </view>
+        <view class="card-item-effect">
+          <text wx:for="{{item.effectSegments}}" wx:for-item="seg" wx:key="index" class="effect-seg {{seg.kwClass}}">{{seg.text}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 加载更多 / 全部加载 -->
+    <view class="list-footer" wx:if="{{displayCards.length < filteredCount}}" bindtap="loadMore">
+      <text class="footer-text">点击或上拉加载更多</text>
+    </view>
+    <view class="list-footer" wx:else>
+      <text class="footer-text">— 已展示全部 {{filteredCount}} 张 —</text>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty-state" wx:else>
+    <text class="empty-icon">∅</text>
+    <text class="empty-text">没有找到匹配的卡牌</text>
+    <view class="empty-reset" bindtap="resetFilters">重置筛选</view>
+  </view>
+
+</view>
+
+<!-- 选卡模式底部浮动栏 -->
+<view class="deck-bottom-bar safe-bottom" wx:if="{{deckMode}}">
+  <view class="deck-bar-info">
+    <view class="deck-bar-section">
+      <text class="deck-bar-label">主卡组</text>
+      <text class="deck-bar-num {{deckMainCount >= 30 ? 'full' : ''}}">{{deckMainCount}}/30</text>
+    </view>
+    <view class="deck-bar-sep"></view>
+    <view class="deck-bar-section">
+      <text class="deck-bar-label">牌河</text>
+      <text class="deck-bar-num {{deckRiverCount >= 5 ? 'full' : ''}}">{{deckRiverCount}}/5</text>
+    </view>
+    <view class="deck-bar-sep"></view>
+    <view class="deck-bar-section">
+      <text class="deck-bar-label">总计</text>
+      <text class="deck-bar-num {{deckFull ? 'full' : ''}}">{{deckTotal}}/35</text>
+    </view>
+  </view>
+  <view class="deck-bar-finish" bindtap="finishDeckBuild">
+    <text>完成</text>
+  </view>
+</view>

@@ -1,0 +1,133 @@
+<!-- pages/collection/collection.wxml - 收藏列表 -->
+<view class="container collection-page">
+
+  <!-- 顶部 Tab 切换 -->
+  <view class="tab-bar">
+    <view class="tab-item {{activeTab === 0 ? 'active' : ''}}" bindtap="switchTab" data-tab="0">
+      <text class="tab-text">卡牌收藏</text>
+      <text class="tab-sub">{{cardCount}}张</text>
+    </view>
+    <view class="tab-item {{activeTab === 1 ? 'active' : ''}}" bindtap="switchTab" data-tab="1">
+      <text class="tab-text">英雄收藏</text>
+      <text class="tab-sub">{{heroCount}}位</text>
+    </view>
+    <view class="tab-indicator" style="left: {{activeTab * 50}}%"></view>
+  </view>
+
+  <!-- ============ 卡牌收藏 ============ -->
+  <view class="tab-panel" wx:if="{{activeTab === 0}}">
+
+    <view wx:if="{{cards.length > 0}}" class="card-list">
+      <view
+        wx:for="{{cards}}"
+        wx:key="id"
+        class="collect-card card-tap"
+        bindtap="goCardDetail"
+        data-id="{{item.id}}"
+      >
+        <!-- 等阶标识条 -->
+        <view class="card-tier-strip" style="background: {{item.tierColor}};"></view>
+
+        <view class="card-main">
+          <view class="card-top">
+            <view class="card-tier-badge" style="background: {{item.tierColor}};">{{item.tierNum}}</view>
+            <view class="card-name-wrap">
+              <text class="card-name">{{item.name}}</text>
+              <view class="card-cat-tag" style="color: {{item.catColor}}; background: {{item.catColor}}1a;">
+                <text class="cat-icon">{{item.catIcon}}</text>
+                <text>{{item.category}}</text>
+              </view>
+            </view>
+            <!-- 取消收藏按钮（阻止冒泡） -->
+            <view class="remove-btn" catchtap="removeCard" data-id="{{item.id}}">
+              <text class="remove-icon">✕</text>
+            </view>
+          </view>
+
+          <view class="card-meta">
+            <text class="meta-item">{{item.tierName}}</text>
+            <text wx:if="{{item.subCategory}}" class="meta-divider">·</text>
+            <text wx:if="{{item.subCategory}}" class="meta-item">{{item.subCategory}}</text>
+            <text wx:if="{{item.value}}" class="meta-divider">·</text>
+            <text wx:if="{{item.value}}" class="meta-item meta-value">{{item.value}}</text>
+          </view>
+
+          <view class="card-effect">{{item.effectShort}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 空状态 -->
+    <view wx:else class="empty-state collect-empty">
+      <text class="empty-icon">✧</text>
+      <text class="empty-text">还没有收藏任何卡牌</text>
+      <text class="empty-sub">前往卡牌图鉴点击 ☆ 即可收藏</text>
+    </view>
+  </view>
+
+  <!-- ============ 英雄收藏 ============ -->
+  <view class="tab-panel" wx:if="{{activeTab === 1}}">
+
+    <view wx:if="{{heroes.length > 0}}" class="hero-list">
+      <view
+        wx:for="{{heroes}}"
+        wx:key="id"
+        class="collect-hero card-tap"
+        bindtap="goHeroDetail"
+        data-id="{{item.id}}"
+      >
+        <view class="hero-main">
+          <view class="hero-top">
+            <view class="hero-avatar">{{item.name}}</view>
+            <view class="hero-info">
+              <view class="hero-name-row">
+                <text class="hero-name">{{item.name}}</text>
+                <text wx:if="{{item.title}}" class="hero-title">· {{item.title}}</text>
+              </view>
+              <view class="hero-tags">
+                <text
+                  wx:for="{{item.tags}}"
+                  wx:for-item="tag"
+                  wx:key="*this"
+                  class="hero-tag"
+                >{{tag}}</text>
+              </view>
+            </view>
+            <!-- 取消收藏按钮（阻止冒泡） -->
+            <view class="remove-btn" catchtap="removeHero" data-id="{{item.id}}">
+              <text class="remove-icon">✕</text>
+            </view>
+          </view>
+
+          <view class="hero-stats">
+            <view class="stat-block">
+              <text class="stat-num text-crimson">{{item.attack}}</text>
+              <text class="stat-label">攻击</text>
+            </view>
+            <view class="stat-divider"></view>
+            <view class="stat-block">
+              <text class="stat-num text-jade">{{item.hp}}</text>
+              <text class="stat-label">生命</text>
+            </view>
+            <view class="stat-divider"></view>
+            <view class="stat-block">
+              <text class="stat-num text-gold">{{item.difficultyLabel}}</text>
+              <text class="stat-label">{{item.difficultyStars}}</text>
+            </view>
+          </view>
+
+          <view class="hero-skill">{{item.skillShort}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 空状态 -->
+    <view wx:else class="empty-state collect-empty">
+      <text class="empty-icon">✧</text>
+      <text class="empty-text">还没有收藏任何英雄</text>
+      <text class="empty-sub">前往英雄图鉴点击 ☆ 即可收藏</text>
+    </view>
+  </view>
+
+  <view class="safe-bottom"></view>
+</view>

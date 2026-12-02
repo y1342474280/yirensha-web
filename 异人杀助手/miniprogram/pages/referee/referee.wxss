@@ -1,0 +1,656 @@
+/* pages/referee/referee.wxss - 裁判模式 · 极简水墨 */
+
+.referee-container {
+  min-height: 100vh;
+  background: var(--bg-base);
+  padding-bottom: 160rpx;
+}
+
+/* ========== 顶部栏 ========== */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 32rpx;
+  border-bottom: 1rpx solid var(--border-subtle);
+  background: var(--bg-card);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.round-info {
+  display: flex;
+  align-items: baseline;
+}
+
+.round-label {
+  font-size: 26rpx;
+  color: var(--text-secondary);
+}
+
+.round-num {
+  font-size: 44rpx;
+  font-weight: bold;
+  color: var(--accent-ink);
+  margin: 0 4rpx;
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+}
+
+.turn-sep {
+  color: var(--text-muted);
+  margin: 0 10rpx;
+}
+
+.turn-name {
+  font-size: 26rpx;
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.top-actions {
+  display: flex;
+  gap: 16rpx;
+}
+
+.btn-sm {
+  padding: 8rpx 24rpx;
+  font-size: 24rpx;
+  border-radius: 8rpx;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1rpx solid var(--border-default);
+}
+.btn-sm:active {
+  background: rgba(58, 53, 48, 0.05);
+}
+
+/* ========== 玩家容器 ========== */
+.players-wrapper {
+  padding: 20rpx 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+.players-wrapper.tablet { flex-direction: row; gap: 16rpx; }
+.players-wrapper.tablet .player-panel { flex: 1; }
+
+/* ========== 玩家面板 ========== */
+.player-panel {
+  background: var(--bg-card);
+  margin-bottom: 16rpx;
+  border-radius: 0;
+  border: none;
+  overflow: hidden;
+}
+.player-panel.active {
+  background: var(--bg-card);
+}
+.player-panel.collapsed {
+  opacity: 0.6;
+}
+
+/* ========== 玩家头部（始终可见） ========== */
+.player-header {
+  padding: 24rpx 32rpx 16rpx;
+}
+
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.player-indicator {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: var(--border-default);
+  transition: all 0.3s;
+}
+.player-indicator.on {
+  background: var(--accent-crimson);
+  box-shadow: 0 0 8rpx rgba(184, 58, 46, 0.3);
+  width: 12rpx;
+  height: 12rpx;
+}
+
+.player-name {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  letter-spacing: 2rpx;
+}
+
+.edit-hint {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  margin-left: 4rpx;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.quick-stats {
+  display: flex;
+  gap: 8rpx;
+}
+
+.qs {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  padding: 4rpx 12rpx;
+  background: transparent;
+}
+.qs.hp { color: var(--accent-crimson); }
+.qs.armor { color: var(--accent-cyan); }
+.qs.psy { color: var(--accent-purple); }
+
+.qs.dice {
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  border: 1rpx solid var(--border-default);
+  border-radius: 8rpx;
+  padding: 4rpx 14rpx;
+  color: var(--accent-gold);
+}
+.qs.dice:active { background: rgba(168, 138, 74, 0.08); }
+
+.dice-icon { font-size: 22rpx; }
+.dice-count { font-weight: bold; font-size: 22rpx; }
+
+.expand-arrow {
+  font-size: 32rpx;
+  color: var(--text-muted);
+  transform: rotate(90deg);
+  transition: transform 0.3s;
+  padding: 0 8rpx;
+}
+.expand-arrow.up { transform: rotate(-90deg); }
+
+/* ========== 等阶固定显示条 ========== */
+.tier-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 16rpx 32rpx 0;
+  border-top: none;
+}
+
+.tier-display-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4rpx;
+}
+
+.tier-icon {
+  font-size: 24rpx;
+  opacity: 0.5;
+}
+
+.tier-num {
+  font-size: 36rpx;
+  font-weight: bold;
+  color: var(--accent-ink);
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+  min-width: 40rpx;
+  text-align: center;
+}
+.tier-num.temp-up { color: var(--accent-crimson); }
+.tier-num.temp-down { color: var(--accent-jade); }
+
+.tier-temp-badge {
+  font-size: 18rpx;
+  font-weight: bold;
+  margin-left: 2rpx;
+}
+.tier-temp-badge.temp-up { color: var(--accent-crimson); }
+.tier-temp-badge.temp-down { color: var(--accent-jade); }
+
+/* ========== 玩家详情 ========== */
+.player-body {
+  padding: 0 32rpx 24rpx;
+}
+
+.set-active-btn {
+  text-align: center;
+  padding: 14rpx;
+  margin: 16rpx 0 20rpx;
+  font-size: 24rpx;
+  color: var(--text-muted);
+  letter-spacing: 4rpx;
+  border: 1rpx dashed var(--border-default);
+  border-radius: 8rpx;
+}
+.set-active-btn.is-active {
+  color: var(--accent-gold);
+  border-style: solid;
+  border-color: rgba(168, 138, 74, 0.3);
+  background: rgba(168, 138, 74, 0.04);
+}
+
+/* ========== 第三轮额外升阶 ========== */
+.extra-upgrade-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 20rpx;
+  margin-bottom: 20rpx;
+  border-left: 3rpx solid var(--accent-gold);
+  background: rgba(168, 138, 74, 0.04);
+}
+.extra-upgrade-info { display: flex; align-items: center; gap: 8rpx; }
+.extra-upgrade-icon { font-size: 24rpx; }
+.extra-upgrade-text { font-size: 24rpx; color: var(--accent-gold); letter-spacing: 1rpx; }
+.extra-upgrade-btn {
+  padding: 8rpx 20rpx;
+  font-size: 24rpx;
+  font-weight: 500;
+  color: var(--bg-card);
+  background: var(--accent-gold);
+  border-radius: 6rpx;
+  letter-spacing: 2rpx;
+}
+.extra-upgrade-btn:active { opacity: 0.8; }
+
+/* ========== 等阶控制面板 ========== */
+.tier-control-panel {
+  margin-bottom: 24rpx;
+  padding-bottom: 8rpx;
+  border-bottom: 1rpx solid var(--border-subtle);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+.group-name {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  letter-spacing: 4rpx;
+}
+.panel-hint { font-size: 20rpx; color: var(--text-muted); opacity: 0.7; }
+
+.tier-control-list { display: flex; flex-direction: column; gap: 4rpx; }
+
+.tier-control-row { padding: 8rpx 0; }
+
+.tier-control-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tier-control-info {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex: 1;
+}
+
+.tier-icon-lg { font-size: 28rpx; opacity: 0.6; }
+
+.tier-control-label {
+  font-size: 28rpx;
+  color: var(--text-primary);
+  letter-spacing: 2rpx;
+}
+
+.tier-value-display {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  margin-left: auto;
+  margin-right: 12rpx;
+}
+
+.tier-value-num {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--accent-ink);
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+  min-width: 40rpx;
+  text-align: center;
+}
+.tier-value-num.temp-up { color: var(--accent-crimson); }
+.tier-value-num.temp-down { color: var(--accent-jade); }
+
+.tier-temp-tag {
+  font-size: 18rpx;
+  font-weight: bold;
+}
+.tier-temp-tag.temp-up { color: var(--accent-crimson); }
+.tier-temp-tag.temp-down { color: var(--accent-jade); }
+
+.tier-action-btns {
+  display: flex;
+  gap: 6rpx;
+}
+
+.tier-btn {
+  padding: 8rpx 16rpx;
+  font-size: 22rpx;
+  border-radius: 6rpx;
+  border: 1rpx solid var(--border-default);
+  color: var(--text-secondary);
+  background: transparent;
+  letter-spacing: 1rpx;
+}
+.tier-btn.upgrade { color: var(--accent-gold); border-color: rgba(168, 138, 74, 0.3); }
+.tier-btn.downgrade { padding: 8rpx 12rpx; }
+.tier-btn.temp { color: var(--accent-purple); border-color: rgba(107, 91, 149, 0.25); }
+.tier-btn.clear-temp { color: var(--accent-crimson); border-color: rgba(184, 58, 46, 0.25); }
+.tier-btn:active { background: rgba(58, 53, 48, 0.06); }
+
+/* 临时变化标签 */
+.tier-temp-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6rpx;
+  margin-top: 8rpx;
+  padding-left: 40rpx;
+}
+.tier-temp-item {
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 2rpx 10rpx;
+  font-size: 20rpx;
+  border: 1rpx solid var(--border-subtle);
+  border-radius: 4rpx;
+  color: var(--text-secondary);
+}
+.tier-temp-item-delta.temp-up { color: var(--accent-crimson); font-weight: bold; }
+.tier-temp-item-delta.temp-down { color: var(--accent-jade); font-weight: bold; }
+.tier-temp-item-rounds { color: var(--text-muted); }
+.tier-temp-item-del {
+  color: var(--text-muted);
+  font-size: 18rpx;
+  padding: 0 4rpx;
+}
+
+/* ========== 属性组 ========== */
+.stat-groups { display: flex; flex-direction: column; gap: 24rpx; }
+
+.stat-group {
+  padding-bottom: 4rpx;
+  border-bottom: 1rpx solid var(--border-subtle);
+}
+.stat-group:last-child { border-bottom: none; }
+
+.stat-rows { display: flex; flex-direction: column; gap: 2rpx; }
+
+/* ========== 属性行（紧凑横排） ========== */
+.stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10rpx 0;
+}
+
+.stat-label {
+  font-size: 28rpx;
+  color: var(--text-primary);
+  letter-spacing: 2rpx;
+  flex: 1;
+}
+
+.stat-controls {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+/* 简约加减按钮：文字按钮，无圆形背景 */
+.stat-btn {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36rpx;
+  font-weight: 300;
+  color: var(--text-muted);
+  border-radius: 8rpx;
+  transition: all 0.15s;
+  border: 1rpx solid transparent;
+}
+.stat-btn:active {
+  background: rgba(58, 53, 48, 0.06);
+  color: var(--text-primary);
+}
+.stat-btn.plus:active { color: var(--accent-jade); border-color: rgba(74, 146, 102, 0.2); }
+.stat-btn.minus:active { color: var(--accent-crimson); border-color: rgba(184, 58, 46, 0.2); }
+
+.stat-value {
+  min-width: 64rpx;
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--accent-ink);
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+  letter-spacing: 1rpx;
+}
+
+/* ========== 临时状态 ========== */
+.temp-status-area {
+  margin-top: 24rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--border-subtle);
+}
+
+.ts-header {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-bottom: 12rpx;
+}
+.ts-count {
+  font-size: 20rpx;
+  color: var(--accent-gold);
+  padding: 2rpx 10rpx;
+  border: 1rpx solid rgba(168, 138, 74, 0.25);
+  border-radius: 4rpx;
+}
+
+.ts-list { display: flex; flex-direction: column; gap: 6rpx; }
+
+.ts-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12rpx 0;
+  border-bottom: 1rpx dashed var(--border-subtle);
+}
+.ts-item:last-child { border-bottom: none; }
+
+.ts-info { display: flex; flex-direction: column; gap: 2rpx; }
+.ts-name { font-size: 28rpx; color: var(--text-primary); letter-spacing: 1rpx; }
+.ts-rounds { font-size: 22rpx; color: var(--accent-gold); }
+
+.ts-actions { display: flex; gap: 8rpx; }
+.ts-btn {
+  padding: 6rpx 16rpx;
+  font-size: 22rpx;
+  border-radius: 6rpx;
+  border: 1rpx solid var(--border-default);
+  color: var(--text-secondary);
+  background: transparent;
+}
+.ts-btn.dec { color: var(--accent-gold); border-color: rgba(168, 138, 74, 0.25); }
+.ts-btn.del { color: var(--accent-crimson); border-color: rgba(184, 58, 46, 0.2); }
+.ts-btn:active { background: rgba(58, 53, 48, 0.06); }
+
+.ts-empty {
+  padding: 24rpx 0;
+  text-align: center;
+}
+.ts-empty-text { font-size: 24rpx; color: var(--text-muted); letter-spacing: 4rpx; }
+
+.add-ts-btn {
+  text-align: center;
+  padding: 14rpx;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: var(--text-secondary);
+  letter-spacing: 4rpx;
+  border: 1rpx dashed var(--border-default);
+  border-radius: 8rpx;
+}
+.add-ts-btn:active { background: rgba(58, 53, 48, 0.04); }
+
+/* ========== 底部回合结束按钮 ========== */
+.bottom-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 20rpx 32rpx;
+  padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+  background: var(--bg-card);
+  border-top: 1rpx solid var(--border-subtle);
+  z-index: 20;
+}
+
+.end-turn-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx;
+  background: var(--accent-ink);
+  border-radius: 12rpx;
+  transition: all 0.2s;
+}
+.end-turn-btn:active {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+.end-turn-text {
+  font-size: 34rpx;
+  font-weight: bold;
+  color: var(--bg-card);
+  letter-spacing: 6rpx;
+}
+.end-turn-hint {
+  font-size: 20rpx;
+  color: rgba(250, 246, 238, 0.5);
+  margin-top: 4rpx;
+  letter-spacing: 2rpx;
+}
+
+/* ========== 弹窗 ========== */
+.modal-mask {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(58, 53, 48, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal-dialog {
+  width: 580rpx;
+  background: var(--bg-card);
+  border-radius: 16rpx;
+  padding: 40rpx;
+}
+
+.modal-title {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  text-align: center;
+  margin-bottom: 8rpx;
+  letter-spacing: 4rpx;
+}
+.modal-subtitle {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  text-align: center;
+  margin-bottom: 32rpx;
+  letter-spacing: 1rpx;
+}
+
+.modal-field { margin-bottom: 20rpx; }
+.modal-label {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  display: block;
+  margin-bottom: 8rpx;
+  letter-spacing: 2rpx;
+}
+.modal-input {
+  background: var(--bg-base);
+  border-radius: 8rpx;
+  padding: 16rpx 20rpx;
+  font-size: 28rpx;
+  color: var(--text-primary);
+  border: 1rpx solid var(--border-default);
+}
+
+.modal-quick-rounds {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 32rpx;
+}
+.qr-btn {
+  flex: 1;
+  text-align: center;
+  padding: 14rpx;
+  border-radius: 8rpx;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 26rpx;
+  border: 1rpx solid var(--border-default);
+  letter-spacing: 1rpx;
+}
+.qr-btn:active { background: rgba(58, 53, 48, 0.06); }
+.qr-btn.active {
+  background: var(--accent-ink);
+  color: var(--bg-card);
+  border-color: var(--accent-ink);
+}
+.qr-btn.temp-up.active { background: var(--accent-crimson); border-color: var(--accent-crimson); }
+.qr-btn.temp-down.active { background: var(--accent-jade); border-color: var(--accent-jade); }
+
+.modal-actions { display: flex; gap: 16rpx; }
+.modal-btn {
+  flex: 1;
+  text-align: center;
+  padding: 20rpx;
+  border-radius: 8rpx;
+  font-size: 28rpx;
+  letter-spacing: 4rpx;
+  border: none;
+}
+.modal-btn.cancel {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-default);
+}
+.modal-btn.confirm {
+  background: var(--accent-ink);
+  color: var(--bg-card);
+}
+.modal-btn:active { opacity: 0.8; }
+
+/* ========== 平板适配 ========== */
+@media (min-width: 600px) {
+  .stat-btn { width: 64rpx; height: 64rpx; font-size: 40rpx; }
+  .stat-value { min-width: 80rpx; font-size: 36rpx; }
+}

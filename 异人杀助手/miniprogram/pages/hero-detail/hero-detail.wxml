@@ -1,0 +1,127 @@
+<!-- pages/hero-detail/hero-detail.wxml - 英雄详情页（支持左右滑动切换） -->
+
+<!-- 正常展示 -->
+<view class="container detail-container {{slideDirection === 'left' ? 'slide-in-left' : ''}} {{slideDirection === 'right' ? 'slide-in-right' : ''}}"
+      wx:if="{{hero}}"
+      bindtouchstart="onTouchStart"
+      bindtouchend="onTouchEnd">
+
+  <!-- 左右切换提示箭头 -->
+  <view class="nav-arrow nav-prev {{hasPrev ? 'show' : ''}}" catchtap="goPrev">
+    <text class="arrow-icon">‹</text>
+  </view>
+  <view class="nav-arrow nav-next {{hasNext ? 'show' : ''}}" catchtap="goNext">
+    <text class="arrow-icon">›</text>
+  </view>
+
+  <!-- 顶部英雄大卡 -->
+  <view class="hero-banner">
+    <view class="banner-glow"></view>
+    <view class="banner-content">
+
+      <!-- 名称 + 收藏 -->
+      <view class="banner-top">
+        <view class="banner-name-block">
+          <view class="banner-name">{{hero.name}}</view>
+          <view wx:if="{{hero.title}}" class="banner-title">「{{hero.title}}」</view>
+        </view>
+        <view
+          class="banner-collect {{isCollected ? 'active' : ''}}"
+          catchtap="onCollectTap"
+        >
+          <text class="collect-icon">{{isCollected ? '★' : '☆'}}</text>
+          <text class="collect-text">{{isCollected ? '已收藏' : '收藏'}}</text>
+        </view>
+      </view>
+
+      <!-- 攻 / 血 / 难度 -->
+      <view class="banner-meta">
+        <view class="meta-item meta-atk">
+          <text class="meta-label">攻击</text>
+          <text class="meta-value">{{hero.attack}}</text>
+        </view>
+        <view class="meta-sep"></view>
+        <view class="meta-item meta-hp">
+          <text class="meta-label">生命</text>
+          <text class="meta-value">{{hero.hp}}</text>
+        </view>
+        <view class="meta-sep"></view>
+        <view class="meta-item meta-diff">
+          <text class="meta-label">难度</text>
+          <view wx:if="{{hero.difficulty > 0}}" class="meta-stars">
+            <text
+              wx:for="{{hero._starArr}}"
+              wx:key="index"
+              class="meta-star {{item ? 'on' : 'off'}}"
+            >★</text>
+          </view>
+          <text wx:else class="meta-diff-unknown">未知</text>
+          <text wx:if="{{hero.difficulty > 0}}" class="meta-diff-label">{{hero._diffLabel}}</text>
+        </view>
+      </view>
+
+      <!-- 标签 -->
+      <view class="banner-tags" wx:if="{{hero._tags.length}}">
+        <text
+          wx:for="{{hero._tags}}"
+          wx:key="*this"
+          class="banner-tag"
+        >{{item}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 技能 -->
+  <view class="section">
+    <view class="section-head">
+      <view class="section-mark"></view>
+      <text class="section-title">技能</text>
+    </view>
+    <view class="skill-list">
+      <view
+        wx:for="{{skillSegments}}"
+        wx:key="index"
+        class="skill-block"
+      >
+        <view wx:if="{{item.name}}" class="skill-name">{{item.name}}</view>
+        <view class="skill-desc">{{item.desc}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 点评 -->
+  <view class="section">
+    <view class="section-head">
+      <view class="section-mark"></view>
+      <text class="section-title">点评</text>
+    </view>
+    <view class="commentary-box">
+      <text wx:if="{{hero.commentary}}" class="commentary-text">{{hero.commentary}}</text>
+      <text wx:else class="commentary-empty">暂无点评</text>
+    </view>
+  </view>
+
+  <!-- 滑动提示 -->
+  <view class="swipe-hint">
+    <text class="swipe-hint-text">‹ 左右滑动切换英雄 ›</text>
+  </view>
+
+</view>
+
+<!-- 底部收藏操作栏 -->
+<view class="action-bar safe-bottom" wx:if="{{hero}}">
+  <view
+    class="action-btn {{isCollected ? 'btn-collected' : 'btn-collect'}}"
+    catchtap="onCollectTap"
+  >
+    <text class="action-icon">{{isCollected ? '★' : '☆'}}</text>
+    <text class="action-text">{{isCollected ? '取消收藏' : '加入收藏'}}</text>
+  </view>
+</view>
+
+<!-- 未找到 -->
+<view class="container not-found" wx:elif="{{notFound}}">
+  <view class="nf-icon">？</view>
+  <view class="nf-text">未找到该英雄</view>
+  <view class="btn btn-primary nf-btn" bindtap="goBack">返回上页</view>
+</view>

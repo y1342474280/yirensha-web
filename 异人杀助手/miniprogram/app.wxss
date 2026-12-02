@@ -1,0 +1,455 @@
+/* ============================================
+   异人杀助手 - 全局样式
+   白色淡系 · 黑色水墨 · 宣纸留白
+   简素雅致 · 墨韵为骨
+   ============================================ */
+
+/* ---------- 设计变量 ---------- */
+page {
+  /* 宣纸背景层 - 米白到淡灰的过渡 */
+  --bg-base: #f0ebe0;
+  --bg-card: #faf6ee;
+  --bg-card-hover: #f3ede1;
+  --bg-elevated: #ede7d8;
+  --bg-input: #f5f0e5;
+
+  /* 水墨文字色 - 浓淡墨色 */
+  --text-primary: #2a2520;
+  --text-secondary: #6b6358;
+  --text-muted: #9a948a;
+  --text-inverse: #faf6ee;
+
+  /* 水墨强调色 - 浓墨·淡金·朱砂·靛青 */
+  --accent-ink: #3a3530;
+  --accent-gold: #a88a4a;
+  --accent-gold-dim: #8a7038;
+  --accent-jade: #3a7a55;
+  --accent-crimson: #9a3328;
+  --accent-purple: #5a4a75;
+  --accent-cyan: #356a7a;
+
+  /* 等阶色系 - 淡雅 */
+  --tier-1: #3a7a55;
+  --tier-2: #a88a4a;
+  --tier-3: #9a3328;
+
+  /* 分类色系 - 水墨淡彩 */
+  --cat-spell: #5a4a75;
+  --cat-equip: #a88a4a;
+  --cat-status: #356a7a;
+
+  /* 边框 - 淡墨 */
+  --border-subtle: rgba(58, 53, 48, 0.06);
+  --border-default: rgba(58, 53, 48, 0.12);
+  --border-strong: rgba(58, 53, 48, 0.22);
+
+  /* 圆角 */
+  --radius-sm: 8rpx;
+  --radius-md: 16rpx;
+  --radius-lg: 24rpx;
+  --radius-xl: 32rpx;
+
+  /* 间距 */
+  --space-xs: 8rpx;
+  --space-sm: 16rpx;
+  --space-md: 24rpx;
+  --space-lg: 32rpx;
+  --space-xl: 48rpx;
+
+  /* 阴影 - 淡墨晕染 */
+  --shadow-card: 0 2rpx 12rpx rgba(58, 53, 48, 0.08);
+  --shadow-elevated: 0 4rpx 20rpx rgba(58, 53, 48, 0.12);
+  --shadow-ink: 0 2rpx 8rpx rgba(58, 53, 48, 0.1);
+
+  /* 宣纸纹理背景 - 极淡墨晕 */
+  background: var(--bg-base);
+  background-image:
+    radial-gradient(ellipse 800rpx 500rpx at 15% 5%, rgba(58, 53, 48, 0.015), transparent),
+    radial-gradient(ellipse 600rpx 400rpx at 85% 95%, rgba(58, 53, 48, 0.01), transparent);
+  color: var(--text-primary);
+  font-family: "STKaiti", "KaiTi", "楷体", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.6;
+}
+
+/* ---------- 通用容器 ---------- */
+.container {
+  padding: var(--space-md);
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+/* ---------- 卡片 - 宣纸白底 ---------- */
+.card {
+  background: var(--bg-card);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  box-shadow: var(--shadow-card);
+  position: relative;
+}
+
+.card-tap {
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.card-tap:active {
+  transform: scale(0.97);
+  background: var(--bg-card-hover);
+}
+
+/* ---------- 标签 - 淡墨印章 ---------- */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 16rpx;
+  border-radius: 6rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 1rpx;
+}
+
+.tag-spell { background: rgba(90, 74, 117, 0.08); color: var(--cat-spell); border: 1rpx solid rgba(90, 74, 117, 0.15); }
+.tag-equip { background: rgba(168, 138, 74, 0.08); color: var(--cat-equip); border: 1rpx solid rgba(168, 138, 74, 0.15); }
+.tag-status { background: rgba(53, 106, 122, 0.08); color: var(--cat-status); border: 1rpx solid rgba(53, 106, 122, 0.15); }
+
+.tag-tier-1 { background: rgba(58, 122, 85, 0.08); color: var(--tier-1); border: 1rpx solid rgba(58, 122, 85, 0.15); }
+.tag-tier-2 { background: rgba(168, 138, 74, 0.08); color: var(--tier-2); border: 1rpx solid rgba(168, 138, 74, 0.15); }
+.tag-tier-3 { background: rgba(154, 51, 40, 0.08); color: var(--tier-3); border: 1rpx solid rgba(154, 51, 40, 0.15); }
+
+/* ---------- 等阶标识 ---------- */
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  font-size: 24rpx;
+  font-weight: bold;
+  color: #fff;
+  box-shadow: 0 2rpx 6rpx rgba(58, 53, 48, 0.15);
+}
+
+.tier-badge-1 { background: var(--tier-1); }
+.tier-badge-2 { background: var(--tier-2); }
+.tier-badge-3 { background: var(--tier-3); }
+
+/* ---------- 按钮 - 水墨质感 ---------- */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm) var(--space-lg);
+  border-radius: var(--radius-md);
+  font-size: 28rpx;
+  font-weight: 500;
+  border: none;
+  transition: all 0.2s ease;
+  letter-spacing: 2rpx;
+}
+
+.btn::after { border: none; }
+
+.btn-primary {
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  box-shadow: var(--shadow-ink);
+}
+
+.btn-primary:active {
+  opacity: 0.85;
+  transform: scale(0.97);
+}
+
+.btn-secondary {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1rpx solid var(--border-default);
+}
+
+.btn-secondary:active {
+  background: var(--bg-card-hover);
+  transform: scale(0.97);
+}
+
+.btn-danger {
+  background: var(--accent-crimson);
+  color: #fff;
+  box-shadow: 0 2rpx 12rpx rgba(154, 51, 40, 0.15);
+}
+
+.btn-danger:active {
+  opacity: 0.85;
+  transform: scale(0.97);
+}
+
+.btn-large {
+  padding: var(--space-md) var(--space-xl);
+  font-size: 32rpx;
+  font-weight: bold;
+}
+
+/* ---------- 搜索栏 ---------- */
+.search-bar {
+  display: flex;
+  align-items: center;
+  background: var(--bg-input);
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-md);
+  margin-bottom: var(--space-md);
+  border: 1rpx solid var(--border-subtle);
+}
+
+.search-bar input {
+  flex: 1;
+  padding: var(--space-sm) 0;
+  color: var(--text-primary);
+  font-size: 28rpx;
+}
+
+.search-bar .search-icon {
+  font-size: 32rpx;
+  color: var(--text-muted);
+  margin-right: var(--space-sm);
+}
+
+/* ---------- 筛选条 ---------- */
+.filter-row {
+  display: flex;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.filter-chip {
+  padding: 10rpx 24rpx;
+  border-radius: 6rpx;
+  font-size: 24rpx;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-subtle);
+  transition: all 0.2s ease;
+  letter-spacing: 1rpx;
+}
+
+.filter-chip.active {
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  border-color: var(--accent-ink);
+}
+
+/* ---------- 标题 ---------- */
+.section-title {
+  font-size: 36rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  margin-bottom: var(--space-md);
+  padding-left: var(--space-sm);
+  border-left: 6rpx solid var(--accent-ink);
+  letter-spacing: 2rpx;
+}
+
+.page-title {
+  font-size: 44rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  text-align: center;
+  padding: var(--space-lg) 0;
+  letter-spacing: 4rpx;
+}
+
+.subtitle {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  letter-spacing: 1rpx;
+}
+
+/* ---------- 空状态 ---------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xl) 0;
+  color: var(--text-muted);
+}
+
+.empty-state .empty-icon {
+  font-size: 80rpx;
+  margin-bottom: var(--space-md);
+  opacity: 0.3;
+}
+
+.empty-state .empty-text {
+  font-size: 28rpx;
+  letter-spacing: 2rpx;
+}
+
+/* ---------- 列表 ---------- */
+.list-item {
+  display: flex;
+  align-items: center;
+  padding: var(--space-md);
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-sm);
+  border: 1rpx solid var(--border-subtle);
+}
+
+/* ---------- 收藏按钮 ---------- */
+.collect-btn {
+  font-size: 40rpx;
+  color: var(--text-muted);
+  padding: var(--space-xs);
+  transition: all 0.2s ease;
+}
+
+.collect-btn.active {
+  color: var(--accent-gold);
+}
+
+.collect-btn:active {
+  transform: scale(1.2);
+}
+
+/* ---------- 网格布局 ---------- */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-sm);
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--space-sm);
+}
+
+/* ---------- 安全区域 ---------- */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ---------- 滚动区域 ---------- */
+.scroll-area {
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+/* ---------- 分隔线 - 淡墨笔触 ---------- */
+.divider {
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, var(--border-default), transparent);
+  margin: var(--space-md) 0;
+}
+
+/* ---------- 文本辅助 ---------- */
+.text-gold { color: var(--accent-gold); }
+.text-jade { color: var(--accent-jade); }
+.text-crimson { color: var(--accent-crimson); }
+.text-muted { color: var(--text-muted); }
+.text-secondary { color: var(--text-secondary); }
+
+.font-bold { font-weight: bold; }
+.font-large { font-size: 36rpx; }
+.font-small { font-size: 24rpx; }
+
+.text-center { text-align: center; }
+.text-right { text-align: right; }
+
+.flex { display: flex; }
+.flex-col { display: flex; flex-direction: column; }
+.flex-1 { flex: 1; }
+.flex-center { display: flex; align-items: center; justify-content: center; }
+.flex-between { display: flex; align-items: center; justify-content: space-between; }
+.flex-wrap { flex-wrap: wrap; }
+.gap-sm { gap: var(--space-sm); }
+.gap-md { gap: var(--space-md); }
+
+.mt-sm { margin-top: var(--space-sm); }
+.mt-md { margin-top: var(--space-md); }
+.mt-lg { margin-top: var(--space-lg); }
+.mb-sm { margin-bottom: var(--space-sm); }
+.mb-md { margin-bottom: var(--space-md); }
+.mb-lg { margin-bottom: var(--space-lg); }
+
+/* ---------- 水墨装饰工具类 ---------- */
+/* 朱砂印章 */
+.ink-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-crimson);
+  color: #faf6ee;
+  font-weight: bold;
+  border-radius: 6rpx;
+  padding: 4rpx 12rpx;
+  font-size: 22rpx;
+  letter-spacing: 2rpx;
+  box-shadow: 0 1rpx 4rpx rgba(154, 51, 40, 0.2);
+}
+
+/* 淡墨分隔线 */
+.ink-divider {
+  height: 2rpx;
+  background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+  margin: var(--space-md) 0;
+  opacity: 0.5;
+}
+
+/* 浓墨标题文字 */
+.text-ink {
+  color: var(--accent-ink);
+}
+
+/* 淡墨边框 */
+.ink-border {
+  border: 1rpx solid var(--border-default);
+}
+
+/* ---------- 卡牌效果关键字高亮 ---------- */
+.effect-seg {
+  /* 继承父级样式 */
+}
+
+/* 攻击类 - 朱砂红 */
+.kw-atk {
+  color: var(--accent-crimson);
+  font-weight: bold;
+  background: rgba(154, 51, 40, 0.08);
+  border-radius: 4rpx;
+  padding: 0 6rpx;
+  margin: 0 1rpx;
+}
+
+/* 防御类 - 灵玉绿 */
+.kw-def {
+  color: var(--accent-jade);
+  font-weight: bold;
+  background: rgba(58, 122, 85, 0.08);
+  border-radius: 4rpx;
+  padding: 0 6rpx;
+  margin: 0 1rpx;
+}
+
+/* 运势类 - 帝王金 */
+.kw-fortune {
+  color: var(--accent-gold);
+  font-weight: bold;
+  background: rgba(168, 138, 74, 0.1);
+  border-radius: 4rpx;
+  padding: 0 6rpx;
+  margin: 0 1rpx;
+}
+
+/* 特殊类 - 法术紫 */
+.kw-special {
+  color: var(--accent-purple);
+  font-weight: bold;
+  background: rgba(90, 74, 117, 0.08);
+  border-radius: 4rpx;
+  padding: 0 6rpx;
+  margin: 0 1rpx;
+}

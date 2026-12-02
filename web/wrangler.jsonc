@@ -1,0 +1,21 @@
+{
+  "name": "kapai",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-09-01",
+  "durable_objects": {
+    "bindings": [{ "name": "GAME", "class_name": "GameDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameDO"] }],
+  /*
+   * 静态资源（英雄立绘/头像/大厅背景）走 Cloudflare 的 Assets 绑定，
+   * **不内嵌进 Worker 脚本**。
+   *
+   * 为什么：立绘是 11 张 3:4 的图，base64 内嵌会让脚本涨到 4MB+，
+   * 撞上 Cloudflare 的脚本体积上限（免费 3MB / 付费 10MB），再放几张就部署不了。
+   * 走 Assets 之后图片是真实文件，能被 CDN 缓存，脚本体积回到 2MB 上下。
+   */
+  "assets": {
+    "directory": "./assets",
+    "binding": "ASSETS"
+  }
+}

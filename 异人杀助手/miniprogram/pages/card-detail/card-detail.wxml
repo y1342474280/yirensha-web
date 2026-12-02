@@ -1,0 +1,70 @@
+<!-- pages/card-detail/card-detail.wxml - 卡牌详情 -->
+
+<view class="detail-page cat-{{catKey}}" wx:if="{{card}}">
+
+  <!-- 卡牌主体 -->
+  <view class="detail-card">
+    <!-- 顶部装饰光带 -->
+    <view class="detail-accent-bar" style="background: {{catColor}};"></view>
+    <view class="detail-glow" style="background: radial-gradient(circle, {{catColor}}22, transparent 70%);"></view>
+
+    <!-- 头部：分类图标 + 等阶徽章 -->
+    <view class="detail-head">
+      <view class="detail-cat-icon" style="background: linear-gradient(135deg, {{catColor}}, {{catColor}}aa);">{{catIcon}}</view>
+      <view class="detail-tier-badge" style="border-color: {{tierColor}};">
+        <text class="tier-num" style="color: {{tierColor}};">{{card.tierNum}}</text>
+        <text class="tier-text">{{card.tier}}</text>
+      </view>
+    </view>
+
+    <!-- 名称 -->
+    <view class="detail-name">{{card.name}}</view>
+
+    <!-- 数值徽章 -->
+    <view class="detail-value-box" wx:if="{{card.value}}" style="border-color: {{catColor}}; background: {{catColor}}1a;">
+      <text class="value-text" style="color: {{catColor}};">{{card.value}}</text>
+    </view>
+
+    <!-- 标签 -->
+    <view class="detail-tags">
+      <text class="tag tag-{{catKey}}">{{card.category}}</text>
+      <text wx:if="{{card.subCategory}}" class="tag tag-sub">{{card.subCategory}}</text>
+      <text class="tag tag-tier-{{card.tierNum}}">{{card.tier}}</text>
+    </view>
+
+    <!-- 数值属性 -->
+    <view class="detail-stats" wx:if="{{hasStats}}">
+      <view class="stat-cell" wx:for="{{stats}}" wx:key="key">
+        <text class="stat-label">{{item.label}}</text>
+        <text class="stat-value" style="color: {{catColor}};">{{item.value}}</text>
+      </view>
+    </view>
+
+    <!-- 效果 -->
+    <view class="detail-effect" style="border-left-color: {{catColor}};">
+      <view class="effect-header">
+        <view class="effect-dot" style="background: {{catColor}};"></view>
+        <text class="effect-title">卡牌效果</text>
+      </view>
+      <view class="effect-text">
+        <text wx:for="{{effectSegments}}" wx:for-item="seg" wx:key="index" class="effect-seg {{seg.kwClass}}">{{seg.text}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 操作区 -->
+  <view class="detail-actions">
+    <button class="btn-collect {{collected ? 'is-collected' : ''}}" bindtap="toggleCollect">
+      <text class="btn-star">{{collected ? '★' : '☆'}}</text>
+      <text>{{collected ? '已收藏' : '收藏卡牌'}}</text>
+    </button>
+  </view>
+
+</view>
+
+<!-- 未找到卡牌 -->
+<view class="not-found" wx:elif="{{notFound}}">
+  <text class="nf-icon">∅</text>
+  <text class="nf-text">未找到该卡牌</text>
+  <view class="nf-btn" bindtap="goBack">返回</view>
+</view>

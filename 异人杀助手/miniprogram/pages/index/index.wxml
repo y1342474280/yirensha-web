@@ -1,0 +1,35 @@
+<!-- pages/index/index.wxml - 首页 · 朱文印令 -->
+<view class="home">
+
+  <!-- 顶部标题 -->
+  <view class="hero {{loaded ? 'in' : ''}}">
+    <text class="hero-title">异人杀</text>
+    <view class="hero-line"></view>
+    <text class="hero-sub">助 手 · 本 地 数 据 版</text>
+  </view>
+
+  <!-- 功能入口：全宽印令行 -->
+  <view class="nav {{loaded ? 'in' : ''}}">
+    <view class="nav-item" wx:for="{{navItems}}" wx:key="id"
+          bindtap="onNavTap" data-path="{{item.path}}"
+          style="animation-delay: {{item.delay}}ms;">
+      <view class="nav-seal" style="border-color:{{item.color}};color:{{item.color}};">
+        <text class="nav-seal-char">{{item.char}}</text>
+      </view>
+      <view class="nav-body">
+        <text class="nav-label">{{item.label}}</text>
+        <text class="nav-hint">{{item.hint}}</text>
+      </view>
+      <text class="nav-arrow" style="color:{{item.color}};">›</text>
+    </view>
+  </view>
+
+  <!-- 底部统计 -->
+  <view class="home-foot {{loaded ? 'in' : ''}}">
+    <text class="foot-stat">{{heroCount}}<text class="foot-unit">英雄</text></text>
+    <text class="foot-sep">|</text>
+    <text class="foot-stat">{{cardCount}}<text class="foot-unit">卡牌</text></text>
+    <view class="foot-seal">印</view>
+  </view>
+
+</view>

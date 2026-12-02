@@ -1,0 +1,173 @@
+/* pages/index/index.wxss - 首页 · 朱文印令 */
+
+.home {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 40rpx;
+  background: var(--bg-base);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* ========== 顶部标题 ========== */
+.hero {
+  flex-shrink: 0;
+  text-align: center;
+  padding-top: 60rpx;
+  padding-bottom: 32rpx;
+  opacity: 0;
+  transform: translateY(-20rpx);
+  transition: all 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hero.in { opacity: 1; transform: none; }
+
+.hero-title {
+  font-size: 84rpx;
+  font-weight: 900;
+  color: var(--accent-ink);
+  letter-spacing: 24rpx;
+  padding-left: 24rpx;
+  line-height: 1;
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+}
+
+.hero-line {
+  width: 80rpx;
+  height: 3rpx;
+  background: var(--accent-crimson);
+  margin: 16rpx auto 12rpx;
+  border-radius: 2rpx;
+}
+
+.hero-sub {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  letter-spacing: 6rpx;
+}
+
+/* ========== 功能导航：印令行 ========== */
+.nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  opacity: 0;
+  transition: opacity 0.3s ease 0.2s;
+}
+.nav.in { opacity: 1; }
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 18rpx 24rpx;
+  background: var(--bg-card);
+  border: 1rpx solid var(--border-subtle);
+  border-radius: 8rpx;
+  opacity: 0;
+  transform: translateY(16rpx);
+  animation: navIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transition: all 0.15s ease;
+}
+@keyframes navIn {
+  to { opacity: 1; transform: none; }
+}
+.nav-item:active {
+  background: rgba(58, 53, 48, 0.03);
+  transform: scale(0.99);
+}
+
+/* 印章图标 */
+.nav-seal {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  border: 2rpx solid;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(250, 246, 238, 0.5);
+}
+.nav-seal-char {
+  font-size: 36rpx;
+  font-weight: bold;
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+  line-height: 1;
+}
+
+.nav-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.nav-label {
+  font-size: 30rpx;
+  font-weight: 500;
+  color: var(--text-primary);
+  letter-spacing: 3rpx;
+}
+
+.nav-hint {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  letter-spacing: 1rpx;
+}
+
+.nav-arrow {
+  font-size: 40rpx;
+  font-weight: 300;
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+/* ========== 底部统计 ========== */
+.home-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20rpx;
+  padding: 24rpx 0;
+  padding-bottom: calc(28rpx + env(safe-area-inset-bottom));
+  opacity: 0;
+  transition: opacity 0.5s ease 0.7s;
+}
+.home-foot.in { opacity: 1; }
+
+.foot-stat {
+  font-size: 26rpx;
+  font-weight: bold;
+  color: var(--accent-ink);
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+}
+.foot-unit {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  font-weight: normal;
+  margin-left: 4rpx;
+}
+.foot-sep {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  opacity: 0.4;
+}
+
+.foot-seal {
+  width: 36rpx;
+  height: 36rpx;
+  background: var(--accent-crimson);
+  color: var(--bg-card);
+  font-size: 18rpx;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4rpx;
+  margin-left: 8rpx;
+  font-family: "STKaiti", "KaiTi", "楷体", serif;
+}

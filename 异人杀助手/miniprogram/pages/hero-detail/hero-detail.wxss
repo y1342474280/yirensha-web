@@ -1,0 +1,462 @@
+/* pages/hero-detail/hero-detail.wxss - 英雄详情页
+   古风 · 仙侠 · 水墨 —— 朱砂光晕 · 印章属性 · 卷轴技能 */
+
+.detail-container {
+  padding: var(--space-md) var(--space-md) 220rpx;
+  position: relative;
+}
+
+/* ---------- 滑动动画 ---------- */
+.detail-container.slide-in-left {
+  animation: slideInLeft 0.3s ease;
+}
+
+.detail-container.slide-in-right {
+  animation: slideInRight 0.3s ease;
+}
+
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(80rpx); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(-80rpx); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* ---------- 左右切换箭头 ---------- */
+.nav-arrow {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  opacity: 0.35;
+  transition: all 0.25s ease;
+  backdrop-filter: blur(8rpx);
+  box-shadow: var(--shadow-elevated);
+}
+
+.nav-arrow.show {
+  opacity: 0.6;
+  border-color: var(--accent-gold);
+}
+
+.nav-arrow.show:active {
+  opacity: 1;
+  transform: translateY(-50%) scale(0.9);
+  background: var(--bg-card-hover);
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-elevated);
+}
+
+.nav-prev {
+  left: 16rpx;
+}
+
+.nav-next {
+  right: 16rpx;
+}
+
+.arrow-icon {
+  font-size: 48rpx;
+  color: var(--accent-ink);
+  line-height: 1;
+}
+
+/* ---------- 滑动提示 ---------- */
+.swipe-hint {
+  text-align: center;
+  padding: var(--space-lg) 0;
+  position: relative;
+}
+
+.swipe-hint::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 120rpx;
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, var(--border-default), transparent);
+  z-index: 0;
+}
+
+.swipe-hint-text {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  opacity: 0.55;
+  position: relative;
+  z-index: 1;
+  background: var(--bg-base);
+  padding: 0 var(--space-md);
+  letter-spacing: 2rpx;
+}
+
+/* ---------- 顶部英雄大卡 ---------- */
+.hero-banner {
+  position: relative;
+  padding: var(--space-xl) var(--space-lg);
+  background:
+    radial-gradient(circle at 85% 15%, rgba(154, 51, 40, 0.06) 0%, transparent 55%),
+    radial-gradient(circle at 15% 85%, rgba(58, 53, 48, 0.04) 0%, transparent 50%),
+    linear-gradient(150deg, var(--bg-card) 0%, var(--bg-elevated) 100%);
+  border: 1rpx solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-elevated), inset 0 0 48rpx rgba(58, 53, 48, 0.02);
+  overflow: hidden;
+}
+.hero-banner::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6rpx;
+  background: linear-gradient(180deg, var(--accent-gold), var(--accent-crimson));
+}
+.banner-glow {
+  position: absolute;
+  top: -140rpx;
+  right: -120rpx;
+  width: 420rpx;
+  height: 420rpx;
+  background: radial-gradient(circle, rgba(154, 51, 40, 0.08) 0%, rgba(168, 138, 74, 0.04) 40%, transparent 70%);
+  pointer-events: none;
+}
+.banner-content {
+  position: relative;
+  z-index: 1;
+}
+
+/* 名称 + 收藏 */
+.banner-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+.banner-name {
+  font-size: 56rpx;
+  font-weight: 900;
+  color: var(--accent-ink);
+  letter-spacing: 6rpx;
+  line-height: 1.2;
+}
+.banner-title {
+  font-size: 26rpx;
+  color: var(--text-secondary);
+  margin-top: 10rpx;
+  letter-spacing: 4rpx;
+  opacity: 0.75;
+  font-style: italic;
+}
+
+.banner-collect {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12rpx 22rpx;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--border-default);
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+}
+.banner-collect.active {
+  background: rgba(168, 138, 74, 0.15);
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-ink);
+}
+.banner-collect:active {
+  transform: scale(0.94);
+}
+.collect-icon {
+  font-size: 40rpx;
+  color: var(--text-muted);
+  line-height: 1;
+}
+.banner-collect.active .collect-icon {
+  color: var(--accent-gold);
+}
+.collect-text {
+  font-size: 20rpx;
+  color: var(--text-muted);
+  margin-top: 6rpx;
+  letter-spacing: 1rpx;
+}
+.banner-collect.active .collect-text {
+  color: var(--accent-gold-dim);
+}
+
+/* 数值条 —— 印章式展示 */
+.banner-meta {
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-lg);
+  padding: var(--space-md) 0;
+  background: rgba(58, 53, 48, 0.03);
+  border-radius: var(--radius-md);
+  border: 1rpx solid var(--border-default);
+  box-shadow: inset 0 0 24rpx rgba(58, 53, 48, 0.02);
+}
+.meta-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  position: relative;
+}
+.meta-label {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  letter-spacing: 2rpx;
+}
+.meta-value {
+  font-size: 48rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  line-height: 1;
+  font-family: "STKaiti", "KaiTi", serif;
+  padding: 4rpx 12rpx;
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: rgba(58, 53, 48, 0.03);
+}
+.meta-atk .meta-value {
+  color: var(--accent-crimson);
+  border-color: rgba(154, 51, 40, 0.3);
+  background: rgba(154, 51, 40, 0.08);
+}
+.meta-hp .meta-value {
+  color: var(--accent-jade);
+  border-color: rgba(58, 122, 85, 0.3);
+  background: rgba(58, 122, 85, 0.08);
+}
+.meta-sep {
+  width: 1rpx;
+  height: 72rpx;
+  background: linear-gradient(180deg, transparent, var(--border-default), transparent);
+}
+.meta-stars {
+  display: flex;
+  gap: 4rpx;
+}
+.meta-star {
+  font-size: 26rpx;
+  line-height: 1;
+}
+.meta-star.on {
+  color: var(--accent-gold);
+}
+.meta-star.off {
+  color: var(--text-muted);
+  opacity: 0.3;
+}
+.meta-diff-label {
+  font-size: 22rpx;
+  color: var(--accent-gold-dim);
+  letter-spacing: 2rpx;
+}
+.meta-diff-unknown {
+  font-size: 30rpx;
+  font-weight: bold;
+  color: var(--text-muted);
+}
+
+/* 标签 —— 印章感 */
+.banner-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: var(--space-md);
+}
+.banner-tag {
+  padding: 8rpx 24rpx;
+  border-radius: 6rpx;
+  font-size: 24rpx;
+  background: rgba(168, 138, 74, 0.1);
+  color: var(--accent-gold-dim);
+  border: 1rpx solid rgba(168, 138, 74, 0.25);
+  letter-spacing: 2rpx;
+}
+
+/* ---------- 区块 ---------- */
+.section {
+  margin-top: var(--space-lg);
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+.section-mark {
+  width: 8rpx;
+  height: 36rpx;
+  background: linear-gradient(180deg, var(--accent-gold), var(--accent-crimson));
+  border-radius: 4rpx;
+}
+.section-title {
+  font-size: 36rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  letter-spacing: 4rpx;
+}
+
+/* ---------- 技能 —— 卷轴展开感 ---------- */
+.skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.skill-block {
+  position: relative;
+  padding: var(--space-md);
+  padding-top: calc(var(--space-md) + 8rpx);
+  background:
+    linear-gradient(180deg, rgba(58, 53, 48, 0.03) 0%, transparent 8%, transparent 92%, rgba(58, 53, 48, 0.03) 100%),
+    var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1rpx solid var(--border-default);
+  border-left: 4rpx solid var(--accent-gold);
+  box-shadow: var(--shadow-card), inset 0 0 32rpx rgba(58, 53, 48, 0.02);
+}
+.skill-block::before {
+  content: '';
+  position: absolute;
+  top: 6rpx;
+  left: var(--space-md);
+  right: var(--space-md);
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.5;
+}
+.skill-block::after {
+  content: '';
+  position: absolute;
+  bottom: 6rpx;
+  left: var(--space-md);
+  right: var(--space-md);
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0.3;
+}
+.skill-name {
+  font-size: 30rpx;
+  font-weight: bold;
+  color: var(--accent-gold);
+  margin-bottom: 12rpx;
+  letter-spacing: 3rpx;
+  position: relative;
+  z-index: 1;
+}
+.skill-desc {
+  font-size: 28rpx;
+  color: var(--text-primary);
+  line-height: 1.8;
+  letter-spacing: 1rpx;
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 点评 ---------- */
+.commentary-box {
+  padding: var(--space-md);
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1rpx solid var(--border-default);
+  border-left: 4rpx solid var(--accent-crimson);
+  box-shadow: inset 0 0 32rpx rgba(154, 51, 40, 0.03);
+}
+.commentary-text {
+  font-size: 28rpx;
+  color: var(--text-secondary);
+  line-height: 1.8;
+  letter-spacing: 1rpx;
+}
+.commentary-empty {
+  font-size: 26rpx;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* ---------- 底部收藏操作栏 —— 墨韵质感 ---------- */
+.action-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: var(--space-md) var(--space-lg);
+  background:
+    linear-gradient(180deg, rgba(250, 246, 238, 0.2), rgba(250, 246, 238, 0.95) 55%),
+    linear-gradient(180deg, rgba(58, 53, 48, 0.02), transparent);
+  backdrop-filter: blur(12rpx);
+  border-top: 1rpx solid var(--border-default);
+}
+.action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  padding: var(--space-md) 0;
+  border-radius: var(--radius-md);
+  font-size: 32rpx;
+  font-weight: bold;
+  letter-spacing: 4rpx;
+  transition: all 0.25s ease;
+}
+.btn-collect {
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  box-shadow: var(--shadow-elevated);
+}
+.btn-collected {
+  background: var(--bg-elevated);
+  color: var(--accent-gold-dim);
+  border: 1rpx solid var(--accent-gold);
+  box-shadow: inset 0 0 20rpx rgba(58, 53, 48, 0.03);
+}
+.action-btn:active {
+  transform: scale(0.98);
+}
+.action-icon {
+  font-size: 36rpx;
+  line-height: 1;
+}
+
+/* ---------- 未找到 ---------- */
+.not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 80vh;
+}
+.nf-icon {
+  font-size: 120rpx;
+  font-weight: bold;
+  color: var(--text-muted);
+  opacity: 0.4;
+  line-height: 1;
+}
+.nf-text {
+  font-size: 30rpx;
+  color: var(--text-muted);
+  margin-top: var(--space-md);
+  letter-spacing: 2rpx;
+}
+.nf-btn {
+  margin-top: var(--space-lg);
+}

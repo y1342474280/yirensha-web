@@ -1,0 +1,288 @@
+/* pages/card-detail/card-detail.wxss - 卡牌详情页
+   白色淡系 · 水墨简素 · 大卡展示 */
+
+.detail-page {
+  min-height: 100vh;
+  padding: var(--space-md) var(--space-md);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 分类主题色变量（局部） ---------- */
+.detail-page.cat-spell { --theme: #5a4a75; --theme-deep: #3e3354; --theme-soft: rgba(90, 74, 117, 0.08); }
+.detail-page.cat-equip { --theme: #a88a4a; --theme-deep: #7a6234; --theme-soft: rgba(168, 138, 74, 0.08); }
+.detail-page.cat-status { --theme: #356a7a; --theme-deep: #264a56; --theme-soft: rgba(53, 106, 122, 0.08); }
+
+/* ---------- 卡牌主体 - 放大 · 宣纸白底 ---------- */
+.detail-card {
+  position: relative;
+  background: var(--bg-card);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-xl);
+  padding: var(--space-xl) var(--space-lg);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+}
+
+/* 顶部装饰线 - 淡墨 */
+.detail-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4rpx;
+  background: linear-gradient(90deg, transparent, var(--theme), transparent);
+  opacity: 0.5;
+}
+/* 角落淡晕 */
+.detail-glow {
+  position: absolute;
+  top: -120rpx;
+  right: -80rpx;
+  width: 280rpx;
+  height: 280rpx;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--theme-soft), transparent 70%);
+  opacity: 0.5;
+}
+
+/* 头部 */
+.detail-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-lg);
+}
+.detail-cat-icon {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 56rpx;
+  color: #fff;
+  background: linear-gradient(135deg, var(--theme), var(--theme-deep));
+  box-shadow: 0 4rpx 12rpx var(--theme-soft);
+}
+.detail-tier-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 50%;
+  border: 2rpx solid var(--theme);
+  background: var(--bg-card);
+  box-shadow: 0 2rpx 8rpx var(--theme-soft);
+  position: relative;
+}
+.detail-tier-badge::before {
+  content: '';
+  position: absolute;
+  top: -5rpx;
+  left: -5rpx;
+  right: -5rpx;
+  bottom: -5rpx;
+  border-radius: 50%;
+  border: 1rpx dashed var(--border-default);
+  pointer-events: none;
+}
+.tier-num {
+  font-size: 36rpx;
+  font-weight: bold;
+  line-height: 1;
+  color: var(--theme);
+}
+.tier-text {
+  font-size: 18rpx;
+  color: var(--text-muted);
+  margin-top: 4rpx;
+  letter-spacing: 1rpx;
+}
+
+/* 名称 - 浓墨大字 */
+.detail-name {
+  position: relative;
+  font-size: 56rpx;
+  font-weight: 900;
+  color: var(--text-primary);
+  letter-spacing: 6rpx;
+  margin-bottom: var(--space-sm);
+}
+
+/* 数值徽章 */
+.detail-value-box {
+  position: relative;
+  display: inline-flex;
+  padding: 8rpx 36rpx;
+  border: 1rpx solid var(--theme);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-md);
+  background: var(--theme-soft);
+}
+.detail-value-box .value-text {
+  font-size: 40rpx;
+  font-weight: bold;
+  letter-spacing: 2rpx;
+  color: var(--theme);
+}
+
+/* 标签 */
+.detail-tags {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+  margin-bottom: var(--space-lg);
+}
+.tag-sub {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-subtle);
+}
+
+/* 数值属性 */
+.detail-stats {
+  position: relative;
+  display: flex;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+}
+.stat-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-md) 0;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-md);
+  border: 1rpx solid var(--border-subtle);
+}
+.stat-label {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  margin-bottom: 8rpx;
+  letter-spacing: 2rpx;
+}
+.stat-value {
+  font-size: 52rpx;
+  font-weight: bold;
+  color: var(--theme);
+  letter-spacing: 2rpx;
+}
+
+/* 效果 - 宣纸感 · 支持多行显示 */
+.detail-effect {
+  position: relative;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-md);
+  padding: var(--space-lg) var(--space-md);
+  border-left: 6rpx solid var(--theme);
+}
+.effect-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-sm);
+}
+.effect-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  margin-right: 12rpx;
+  background: var(--theme);
+}
+.effect-title {
+  font-size: 26rpx;
+  font-weight: bold;
+  color: var(--text-secondary);
+  letter-spacing: 3rpx;
+}
+.effect-text {
+  font-size: 30rpx;
+  color: var(--text-primary);
+  line-height: 2.0;
+  letter-spacing: 1rpx;
+  /* 允许完整显示多行效果文字 */
+  word-break: break-all;
+  white-space: normal;
+}
+
+/* ---------- 操作区 ---------- */
+.detail-actions {
+  margin-top: var(--space-lg);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.btn-collect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: var(--space-md) 0;
+  border-radius: var(--radius-md);
+  font-size: 32rpx;
+  font-weight: bold;
+  background: var(--bg-card);
+  color: var(--accent-gold);
+  border: 1rpx solid var(--accent-gold-dim);
+  line-height: 1.5;
+  letter-spacing: 4rpx;
+  transition: all 0.3s ease;
+}
+.btn-collect::after {
+  border: none;
+}
+.btn-collect .btn-star {
+  margin-right: 14rpx;
+  font-size: 38rpx;
+}
+.btn-collect.is-collected {
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  border-color: var(--accent-ink);
+  box-shadow: var(--shadow-ink);
+}
+.btn-collect.is-collected .btn-star {
+  color: var(--accent-gold);
+}
+.btn-collect:active {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+/* ---------- 未找到 ---------- */
+.not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 200rpx 0;
+}
+.nf-icon {
+  font-size: 96rpx;
+  color: var(--text-muted);
+  margin-bottom: var(--space-md);
+  opacity: 0.3;
+}
+.nf-text {
+  font-size: 28rpx;
+  color: var(--text-muted);
+  margin-bottom: var(--space-lg);
+  letter-spacing: 2rpx;
+}
+.nf-btn {
+  padding: 16rpx 56rpx;
+  border-radius: var(--radius-md);
+  background: var(--accent-ink);
+  color: var(--text-inverse);
+  font-size: 28rpx;
+  letter-spacing: 4rpx;
+  box-shadow: var(--shadow-ink);
+}
+.nf-btn:active {
+  opacity: 0.85;
+  transform: scale(0.98);
+}

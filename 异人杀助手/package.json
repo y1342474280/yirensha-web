@@ -1,0 +1,11 @@
+{
+  "name": "yirensha-assistant",
+  "version": "1.0.0",
+  "description": "异人杀助手 - 微信小程序",
+  "scripts": {},
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {},
+  "devDependencies": {}
+}

@@ -1,0 +1,287 @@
+<!-- pages/referee/referee.wxml - 裁判模式 -->
+<view class="referee-container">
+
+  <!-- 顶部状态栏 -->
+  <view class="top-bar">
+    <view class="round-info">
+      <text class="round-label">第</text>
+      <text class="round-num">{{state.round}}</text>
+      <text class="round-label">轮</text>
+      <text class="turn-sep">·</text>
+      <text class="turn-name">{{state.players[state.currentPlayer].name}}的回合</text>
+    </view>
+    <view class="top-actions">
+      <view class="btn btn-secondary btn-sm" bindtap="resetGame">重置</view>
+      <view class="btn btn-secondary btn-sm" bindtap="clearSave">清档</view>
+    </view>
+  </view>
+
+  <!-- 玩家面板容器 -->
+  <view class="players-wrapper {{isTablet ? 'tablet' : ''}}">
+
+    <!-- 玩家面板循环 -->
+    <block wx:for="{{playerDisplays}}" wx:key="idx" wx:for-item="p">
+      <view class="player-panel {{p.isActive ? 'active' : ''}} {{p.isExpanded ? 'expanded' : 'collapsed'}}">
+
+        <!-- 玩家头部（含等阶固定显示区） -->
+        <view class="player-header" bindtap="toggleExpand" data-idx="{{p.idx}}">
+          <!-- 第一行：玩家名 + 快捷属性 -->
+          <view class="header-row">
+            <view class="header-left">
+              <view class="player-indicator {{p.isActive ? 'on' : ''}}"></view>
+              <text class="player-name" catchtap="editPlayerName" data-player-idx="{{p.idx}}">{{p.name}}</text>
+              <text class="edit-hint">✎</text>
+            </view>
+            <view class="header-right">
+              <view class="quick-stats">
+                <view class="qs dice" catchtap="rollDice" data-player-idx="{{p.idx}}">
+                  <text class="dice-icon">🎲</text>
+                  <text class="dice-count">{{p.diceCount}}</text>
+                </view>
+                <text class="qs hp">❤{{p.hp}}</text>
+                <text class="qs armor">🛡{{p.armor}}</text>
+                <text class="qs psy">✦{{p.psy}}/{{p.psyMax}}</text>
+              </view>
+              <view class="expand-arrow {{p.isExpanded ? 'up' : ''}}">›</view>
+            </view>
+          </view>
+
+          <!-- 第二行：等阶固定显示区（标黄区域） -->
+          <view class="tier-bar" catchtap="stopPropagation">
+            <view class="tier-display-item" wx:for="{{p.tiers}}" wx:key="field" wx:for-item="t">
+              <text class="tier-icon" style="color: {{t.color}}">{{t.icon}}</text>
+              <text class="tier-num {{t.tempClass}}">{{t.displayValue}}</text>
+              <text class="tier-temp-badge {{t.tempClass}}" wx:if="{{t.tempValue !== 0}}">{{t.tempDisplay}}</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 玩家详情（展开时显示） -->
+        <view class="player-body" wx:if="{{p.isExpanded}}">
+
+          <!-- 设为当前玩家按钮 -->
+          <view class="set-active-btn {{p.isActive ? 'is-active' : ''}}"
+                catchtap="switchPlayer" data-idx="{{p.idx}}">
+            {{p.isActive ? '● 当前回合' : '○ 设为当前回合'}}
+          </view>
+
+          <!-- 第三轮额外升阶提示（仅玩家二第三轮且未使用时显示） -->
+          <view class="extra-upgrade-notice" wx:if="{{p.round === 3 && p.idx === 1 && !p.extraUpgradeRound3}}">
+            <view class="extra-upgrade-info">
+              <text class="extra-upgrade-icon">⚡</text>
+              <text class="extra-upgrade-text">第三轮额外升阶机会</text>
+            </view>
+            <view class="extra-upgrade-btn" catchtap="markExtraUpgrade">立即使用</view>
+          </view>
+
+          <!-- 等阶控制面板 -->
+          <view class="tier-control-panel">
+            <view class="panel-title">
+              <text class="group-name">等阶系统</text>
+              <text class="panel-hint">升阶=永久 · 临时=固定±1按回合过期</text>
+            </view>
+            <view class="tier-control-list">
+              <view class="tier-control-row" wx:for="{{p.tiers}}" wx:key="field" wx:for-item="t">
+                <view class="tier-control-main">
+                  <view class="tier-control-info">
+                    <text class="tier-icon-lg" style="color: {{t.color}}">{{t.icon}}</text>
+                    <text class="tier-control-label">{{t.label}}阶</text>
+                    <view class="tier-value-display">
+                      <text class="tier-value-num {{t.tempClass}}">{{t.displayValue}}</text>
+                      <text class="tier-temp-tag {{t.tempClass}}" wx:if="{{t.tempValue !== 0}}">{{t.tempDisplay}}</text>
+                    </view>
+                  </view>
+                  <view class="tier-action-btns">
+                    <view class="tier-btn downgrade"
+                          catchtap="downgradeTier"
+                          data-player-idx="{{p.idx}}"
+                          data-field="{{t.field}}">降</view>
+                    <view class="tier-btn upgrade"
+                          catchtap="upgradeTier"
+                          data-player-idx="{{p.idx}}"
+                          data-field="{{t.field}}">升阶</view>
+                    <view class="tier-btn temp"
+                          catchtap="showTempTierDialog"
+                          data-player-idx="{{p.idx}}"
+                          data-field="{{t.field}}">临时</view>
+                    <view class="tier-btn clear-temp"
+                          wx:if="{{t.tempCount > 0}}"
+                          catchtap="clearTempTier"
+                          data-player-idx="{{p.idx}}"
+                          data-field="{{t.field}}">全清</view>
+                  </view>
+                </view>
+                <!-- 临时变化列表 -->
+                <view class="tier-temp-list" wx:if="{{t.tempCount > 0}}">
+                  <view class="tier-temp-item" wx:for="{{t.tempList}}" wx:key="idx" wx:for-item="ti">
+                    <text class="tier-temp-item-delta {{ti.isUp ? 'temp-up' : 'temp-down'}}">{{ti.display}}</text>
+                    <text class="tier-temp-item-rounds">{{ti.rounds}}回合</text>
+                    <view class="tier-temp-item-del"
+                          catchtap="removeTempTierItem"
+                          data-player-idx="{{p.idx}}"
+                          data-field="{{t.field}}"
+                          data-item-idx="{{ti.idx}}">✕</view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <!-- 属性组循环 -->
+          <view class="stat-groups">
+            <block wx:for="{{p.groups}}" wx:key="groupName" wx:for-item="group">
+              <view class="stat-group">
+                <text class="group-name">{{group.groupName}}</text>
+                <view class="stat-rows">
+                  <block wx:for="{{group.stats}}" wx:key="field" wx:for-item="stat">
+                    <view class="stat-row">
+                      <text class="stat-label">{{stat.label}}</text>
+                      <view class="stat-controls">
+                        <view class="stat-btn minus"
+                              bindtap="adjustStat"
+                              bindlongpress="adjustStatLarge"
+                              data-player-idx="{{p.idx}}"
+                              data-field="{{stat.field}}"
+                              data-delta="{{-1}}">−</view>
+                        <text class="stat-value"
+                              catchtap="editStat"
+                              data-player-idx="{{p.idx}}"
+                              data-field="{{stat.field}}">{{stat.value}}</text>
+                        <view class="stat-btn plus"
+                              bindtap="adjustStat"
+                              bindlongpress="adjustStatLarge"
+                              data-player-idx="{{p.idx}}"
+                              data-field="{{stat.field}}"
+                              data-delta="{{1}}">+</view>
+                      </view>
+                    </view>
+                  </block>
+                </view>
+              </view>
+            </block>
+          </view>
+
+          <!-- 临时状态区域 -->
+          <view class="temp-status-area">
+            <view class="ts-header">
+              <text class="group-name">临时状态</text>
+              <text class="ts-count" wx:if="{{p.tempStatuses.length > 0}}">{{p.tempStatuses.length}}</text>
+            </view>
+
+            <view class="ts-list" wx:if="{{p.tempStatuses.length > 0}}">
+              <view class="ts-item" wx:for="{{p.tempStatuses}}" wx:key="index" wx:for-item="ts">
+                <view class="ts-info">
+                  <text class="ts-name">{{ts.name}}</text>
+                  <text class="ts-rounds">{{ts.rounds}}回合</text>
+                </view>
+                <view class="ts-actions">
+                  <view class="ts-btn dec"
+                        catchtap="decTempStatus"
+                        data-player-idx="{{p.idx}}"
+                        data-ts-idx="{{index}}">−1</view>
+                  <view class="ts-btn del"
+                        catchtap="delTempStatus"
+                        data-player-idx="{{p.idx}}"
+                        data-ts-idx="{{index}}">✕</view>
+                </view>
+              </view>
+            </view>
+
+            <view class="ts-empty" wx:else>
+              <text class="ts-empty-text">暂无临时状态</text>
+            </view>
+
+            <view class="add-ts-btn" catchtap="showAddStatusDialog" data-player-idx="{{p.idx}}">
+              + 添加临时状态
+            </view>
+          </view>
+
+        </view>
+      </view>
+    </block>
+
+  </view>
+
+  <!-- 底部回合结束按钮 -->
+  <view class="bottom-bar safe-bottom">
+    <view class="end-turn-btn" bindtap="endTurn">
+      <text class="end-turn-text">{{state.players[state.currentPlayer].name}} 结束回合</text>
+      <text class="end-turn-hint">自动切换 · 状态倒计时 · 等阶检查</text>
+    </view>
+  </view>
+
+</view>
+
+<!-- 添加临时状态弹窗 -->
+<view class="modal-mask" wx:if="{{showAddStatus}}" catchtap="hideAddStatusDialog">
+  <view class="modal-dialog" catchtap="stopPropagation">
+    <view class="modal-title">添加临时状态</view>
+
+    <view class="modal-field">
+      <text class="modal-label">状态名称</text>
+      <input class="modal-input"
+             placeholder="如：禁言、易伤、狂暴"
+             value="{{newStatusName}}"
+             bindinput="onStatusNameInput"
+             focus="{{true}}" />
+    </view>
+
+    <view class="modal-field">
+      <text class="modal-label">持续回合</text>
+      <input class="modal-input"
+             type="number"
+             placeholder="1"
+             value="{{newStatusRounds}}"
+             bindinput="onStatusRoundsInput" />
+    </view>
+
+    <view class="modal-quick-rounds">
+      <view class="qr-btn {{newStatusRounds === 1 ? 'active' : ''}}" bindtap="setQuickRounds" data-val="1">1</view>
+      <view class="qr-btn {{newStatusRounds === 2 ? 'active' : ''}}" bindtap="setQuickRounds" data-val="2">2</view>
+      <view class="qr-btn {{newStatusRounds === 3 ? 'active' : ''}}" bindtap="setQuickRounds" data-val="3">3</view>
+      <view class="qr-btn {{newStatusRounds === 5 ? 'active' : ''}}" bindtap="setQuickRounds" data-val="5">5</view>
+    </view>
+
+    <view class="modal-actions">
+      <view class="modal-btn cancel" bindtap="hideAddStatusDialog">取消</view>
+      <view class="modal-btn confirm" bindtap="confirmAddStatus">确认</view>
+    </view>
+  </view>
+</view>
+
+<!-- 临时等阶改变弹窗 -->
+<view class="modal-mask" wx:if="{{showTempTier}}" catchtap="hideTempTierDialog">
+  <view class="modal-dialog" catchtap="stopPropagation">
+    <view class="modal-title">临时{{tempTierLabel}}阶改变</view>
+    <text class="modal-subtitle">改变值固定为1 · 可叠加多次 · 按回合数自动过期</text>
+
+    <view class="modal-field">
+      <text class="modal-label">改变方向</text>
+      <view class="modal-quick-rounds">
+        <view class="qr-btn temp-up {{tempTierDirection === 1 ? 'active' : ''}}" bindtap="setTempTierDirection" data-val="1">临时升阶 +1</view>
+        <view class="qr-btn temp-down {{tempTierDirection === -1 ? 'active' : ''}}" bindtap="setTempTierDirection" data-val="-1">临时降阶 -1</view>
+      </view>
+    </view>
+
+    <view class="modal-field">
+      <text class="modal-label">持续回合数</text>
+      <input class="modal-input"
+             type="number"
+             value="{{tempTierRounds}}"
+             bindinput="onTempTierRoundsInput"
+             focus="{{true}}" />
+    </view>
+
+    <view class="modal-quick-rounds">
+      <view class="qr-btn {{tempTierRounds === 1 ? 'active' : ''}}" bindtap="setTempTierRounds" data-val="1">1回合</view>
+      <view class="qr-btn {{tempTierRounds === 2 ? 'active' : ''}}" bindtap="setTempTierRounds" data-val="2">2回合</view>
+      <view class="qr-btn {{tempTierRounds === 3 ? 'active' : ''}}" bindtap="setTempTierRounds" data-val="3">3回合</view>
+      <view class="qr-btn {{tempTierRounds === 5 ? 'active' : ''}}" bindtap="setTempTierRounds" data-val="5">5回合</view>
+    </view>
+
+    <view class="modal-actions">
+      <view class="modal-btn cancel" bindtap="hideTempTierDialog">取消</view>
+      <view class="modal-btn confirm" bindtap="confirmTempTier">添加</view>
+    </view>
+  </view>
+</view>

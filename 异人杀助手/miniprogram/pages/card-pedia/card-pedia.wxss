@@ -1,0 +1,563 @@
+/* pages/card-pedia/card-pedia.wxss - 卡牌图鉴列表页样式
+   古风 · 仙侠 · 水墨 */
+
+.pedia-page {
+  min-height: 100vh;
+  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+/* ---------- 顶部筛选区（吸顶） ---------- */
+.pedia-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg-base);
+  background-image:
+    linear-gradient(180deg, rgba(58,53,48,0.02), rgba(58,53,48,0.01)),
+    radial-gradient(ellipse 400rpx 200rpx at 50% 0%, rgba(58,53,48,0.03), transparent);
+  padding: var(--space-sm) var(--space-md) var(--space-sm);
+  box-shadow: var(--shadow-elevated), 0 1rpx 0 var(--border-default);
+}
+
+/* 搜索栏 - 墨韵底纹 + 金色聚焦 */
+.pedia-search {
+  display: flex;
+  align-items: center;
+  background: var(--bg-input);
+  background-image:
+    linear-gradient(135deg, rgba(58,53,48,0.02), transparent 60%),
+    radial-gradient(ellipse 300rpx 80rpx at 30% 50%, rgba(58,53,48,0.015), transparent);
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-md);
+  margin-bottom: var(--space-sm);
+  border: 1rpx solid var(--border-default);
+  box-shadow: inset 0 1rpx 4rpx rgba(58,53,48,0.06);
+  transition: all 0.25s ease;
+}
+.pedia-search:focus-within {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 2rpx rgba(168,138,74,0.2), inset 0 1rpx 4rpx rgba(58,53,48,0.06);
+}
+.pedia-search .search-icon {
+  font-size: 32rpx;
+  color: var(--accent-gold);
+  opacity: 0.7;
+  margin-right: var(--space-sm);
+  letter-spacing: 0;
+}
+.pedia-search .search-input {
+  flex: 1;
+  padding: 18rpx 0;
+  color: var(--text-primary);
+  font-size: 28rpx;
+  letter-spacing: 1rpx;
+}
+.pedia-search .search-ph {
+  color: var(--text-muted);
+  letter-spacing: 1rpx;
+}
+.pedia-search .search-clear {
+  font-size: 28rpx;
+  color: var(--text-muted);
+  padding: 8rpx 12rpx;
+  opacity: 0.8;
+}
+
+/* 筛选行（横向滚动） */
+.filter-scroll {
+  width: 100%;
+  margin-bottom: var(--space-sm);
+}
+.pedia-chips {
+  white-space: nowrap;
+  padding: 2rpx 0;
+}
+.pedia-chip {
+  display: inline-block;
+  padding: 10rpx 28rpx;
+  margin-right: 16rpx;
+  border-radius: 28rpx;
+  font-size: 24rpx;
+  background: var(--bg-elevated);
+  background-image: linear-gradient(135deg, rgba(58,53,48,0.02), transparent);
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-subtle);
+  transition: all 0.25s ease;
+  letter-spacing: 1rpx;
+}
+.pedia-chip.active {
+  color: var(--text-inverse);
+  font-weight: 500;
+  letter-spacing: 2rpx;
+}
+
+/* 分类色激活态 - 金色渐变 + 印章感 */
+.pedia-chip.chip-all.active {
+  background: linear-gradient(135deg, var(--accent-gold), var(--accent-gold-dim));
+  border-color: var(--accent-gold);
+  color: var(--text-inverse);
+  box-shadow: 0 4rpx 16rpx rgba(168,138,74,0.22);
+}
+.pedia-chip.chip-spell.active {
+  background: linear-gradient(135deg, var(--cat-spell), var(--accent-purple));
+  border-color: var(--cat-spell);
+  box-shadow: 0 4rpx 16rpx rgba(90,74,117,0.22);
+}
+.pedia-chip.chip-equip.active {
+  background: linear-gradient(135deg, var(--cat-equip), var(--accent-gold-dim));
+  border-color: var(--cat-equip);
+  color: var(--text-inverse);
+  box-shadow: 0 4rpx 16rpx rgba(168,138,74,0.22);
+}
+.pedia-chip.chip-status.active {
+  background: linear-gradient(135deg, var(--cat-status), var(--accent-cyan));
+  border-color: var(--cat-status);
+  box-shadow: 0 4rpx 16rpx rgba(53,106,122,0.22);
+}
+
+/* 等阶色激活态 */
+.pedia-chip.chip-tier-all.active {
+  background: linear-gradient(135deg, var(--accent-gold), var(--accent-gold-dim));
+  border-color: var(--accent-gold);
+  color: var(--text-inverse);
+  box-shadow: 0 4rpx 16rpx rgba(168,138,74,0.22);
+}
+.pedia-chip.chip-tier-1.active {
+  background: linear-gradient(135deg, var(--tier-1), var(--accent-jade));
+  border-color: var(--tier-1);
+  box-shadow: 0 4rpx 16rpx rgba(58,122,85,0.22);
+}
+.pedia-chip.chip-tier-2.active {
+  background: linear-gradient(135deg, var(--tier-2), var(--accent-gold-dim));
+  border-color: var(--tier-2);
+  color: var(--text-inverse);
+  box-shadow: 0 4rpx 16rpx rgba(168,138,74,0.22);
+}
+.pedia-chip.chip-tier-3.active {
+  background: linear-gradient(135deg, var(--tier-3), var(--accent-crimson));
+  border-color: var(--tier-3);
+  box-shadow: 0 4rpx 16rpx rgba(154,51,40,0.22);
+}
+
+/* 收藏开关 + 结果统计 */
+.filter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4rpx;
+}
+.collect-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 8rpx 20rpx;
+  border-radius: 28rpx;
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 24rpx;
+  transition: all 0.25s ease;
+  letter-spacing: 1rpx;
+}
+.collect-toggle .collect-star {
+  margin-right: 8rpx;
+  font-size: 26rpx;
+}
+.collect-toggle.active {
+  background: linear-gradient(135deg, var(--accent-gold), var(--accent-gold-dim));
+  border-color: var(--accent-gold);
+  color: var(--text-inverse);
+  box-shadow: 0 4rpx 12rpx rgba(168,138,74,0.2);
+}
+.result-count {
+  font-size: 24rpx;
+  color: var(--text-muted);
+  letter-spacing: 1rpx;
+}
+.result-count .count-num {
+  color: var(--accent-gold);
+  font-weight: bold;
+  font-size: 28rpx;
+  letter-spacing: 0;
+}
+.result-count .count-sep {
+  color: var(--text-muted);
+  margin-left: 2rpx;
+}
+.result-count .count-label {
+  color: var(--text-muted);
+  margin-left: 8rpx;
+}
+
+/* ---------- 卡牌列表 ---------- */
+.card-list {
+  padding: var(--space-sm) var(--space-md) 0;
+}
+.card-item {
+  position: relative;
+  display: flex;
+  background: var(--bg-card);
+  background-image:
+    linear-gradient(135deg, rgba(58,53,48,0.02), transparent 60%),
+    radial-gradient(ellipse 200rpx 120rpx at 90% 0%, rgba(58,53,48,0.015), transparent);
+  border: 1rpx solid var(--border-default);
+  border-left: 8rpx solid var(--border-default);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-sm);
+  overflow: hidden;
+  transition: all 0.25s ease;
+  box-shadow: var(--shadow-card);
+}
+.card-item:active {
+  transform: scale(0.98);
+  background: var(--bg-card-hover);
+  border-color: var(--accent-gold);
+  box-shadow: var(--shadow-elevated);
+}
+/* 分类色左边框 - 淡墨晕染 */
+.card-item.cat-spell { border-left-color: var(--cat-spell); box-shadow: -4rpx 0 16rpx rgba(90,74,117,0.1), var(--shadow-card); }
+.card-item.cat-equip { border-left-color: var(--cat-equip); box-shadow: -4rpx 0 16rpx rgba(168,138,74,0.1), var(--shadow-card); }
+.card-item.cat-status { border-left-color: var(--cat-status); box-shadow: -4rpx 0 16rpx rgba(53,106,122,0.1), var(--shadow-card); }
+
+/* 牌河卡牌视觉标记：左侧青色水纹 */
+.card-item.in-river {
+  border-left-color: var(--accent-cyan) !important;
+  background: linear-gradient(90deg, rgba(58,122,138,0.06), transparent 30%);
+}
+
+.card-item-inner {
+  flex: 1;
+  padding: var(--space-md);
+  min-width: 0;
+}
+.card-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.card-item-titlerow {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.card-item-name {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 2rpx;
+}
+.card-item-value {
+  margin-left: 16rpx;
+  padding: 2rpx 14rpx;
+  background: var(--bg-elevated);
+  background-image: linear-gradient(135deg, rgba(58,53,48,0.03), transparent);
+  border: 1rpx solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-size: 24rpx;
+  font-weight: bold;
+  color: var(--accent-gold);
+  flex-shrink: 0;
+  letter-spacing: 1rpx;
+}
+.card-item-collect {
+  font-size: 36rpx;
+  color: var(--text-muted);
+  line-height: 1;
+  padding-left: 16rpx;
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: all 0.2s ease;
+}
+.card-item-collect.on {
+  color: var(--accent-gold);
+  opacity: 1;
+}
+.card-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+.card-item-tags .tag {
+  flex-shrink: 0;
+}
+.tag-sub {
+  background: rgba(58,53,48,0.04);
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-subtle);
+}
+.card-item-effect {
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  letter-spacing: 1rpx;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: break-all;
+}
+
+/* ---------- 列表底部 ---------- */
+.list-footer {
+  text-align: center;
+  padding: var(--space-md) 0 var(--space-sm);
+}
+.list-footer .footer-text {
+  font-size: 24rpx;
+  color: var(--text-muted);
+  letter-spacing: 2rpx;
+  opacity: 0.7;
+}
+
+/* ---------- 空状态 ---------- */
+.empty-state {
+  padding: 120rpx 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.empty-state .empty-icon {
+  font-size: 96rpx;
+  color: var(--text-muted);
+  margin-bottom: var(--space-md);
+  opacity: 0.35;
+}
+.empty-state .empty-text {
+  font-size: 28rpx;
+  color: var(--text-muted);
+  letter-spacing: 2rpx;
+}
+.empty-reset {
+  margin-top: var(--space-lg);
+  padding: 14rpx 48rpx;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  background-image: linear-gradient(135deg, rgba(58,53,48,0.03), transparent);
+  color: var(--accent-ink);
+  font-size: 26rpx;
+  border: 1rpx solid var(--border-strong);
+  letter-spacing: 2rpx;
+}
+.empty-reset:active {
+  opacity: 0.8;
+  transform: scale(0.98);
+}
+
+/* ========== 选卡模式 ========== */
+
+/* 顶部提示横幅 - 墨韵金紫渐变 */
+.deck-mode-banner {
+  background:
+    linear-gradient(90deg, rgba(168,138,74,0.1), rgba(90,74,117,0.08)),
+    linear-gradient(180deg, rgba(58,53,48,0.02), rgba(58,53,48,0.04));
+  text-align: center;
+  padding: 12rpx var(--space-md);
+  border-bottom: 1rpx solid var(--border-default);
+  position: relative;
+}
+.deck-mode-banner::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, rgba(168,138,74,0.3), transparent);
+}
+
+.deck-mode-banner .banner-text {
+  font-size: 24rpx;
+  color: var(--accent-gold);
+  font-weight: 500;
+  letter-spacing: 2rpx;
+}
+
+/* 选卡模式页面底部留空 */
+.pedia-page.has-deck-bar {
+  padding-bottom: calc(180rpx + env(safe-area-inset-bottom));
+}
+
+/* 已加入卡组的卡牌高亮 - 金色光晕 */
+.card-item.in-deck {
+  border-color: var(--accent-gold);
+  background: var(--bg-card);
+  background-image:
+    linear-gradient(135deg, rgba(168,138,74,0.06), transparent 60%),
+    radial-gradient(ellipse 240rpx 120rpx at 0% 50%, rgba(168,138,74,0.04), transparent);
+  box-shadow: 0 0 0 1rpx rgba(168,138,74,0.2), var(--shadow-elevated);
+}
+
+/* 传说卡特殊边框 - 朱砂标记 */
+.card-item.is-legend {
+  border-color: rgba(154,51,40,0.3);
+  background-image:
+    linear-gradient(135deg, rgba(154,51,40,0.04), transparent 60%),
+    radial-gradient(ellipse 200rpx 120rpx at 90% 0%, rgba(154,51,40,0.03), transparent);
+}
+.card-item.is-legend .card-item-name {
+  color: var(--accent-crimson);
+}
+
+.legend-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 6rpx;
+  font-size: 20rpx;
+  font-weight: bold;
+  background: var(--accent-crimson);
+  color: var(--text-inverse);
+  margin-left: 8rpx;
+  border: 1rpx solid rgba(154,51,40,0.4);
+  box-shadow: 0 2rpx 8rpx rgba(154,51,40,0.25);
+  letter-spacing: 0;
+}
+
+/* 卡组计数标记 - 印章感 */
+.card-deck-count {
+  min-width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: bold;
+  background: rgba(58,53,48,0.04);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  border: 2rpx solid transparent;
+  transition: all 0.25s ease;
+  padding: 0 8rpx;
+  box-sizing: border-box;
+}
+
+.card-deck-count.has {
+  background: linear-gradient(135deg, rgba(168,138,74,0.2), rgba(168,138,74,0.1));
+  color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  box-shadow: 0 2rpx 12rpx rgba(168,138,74,0.2);
+}
+
+/* 含牌河的计数：胶囊形态，主金/河青 */
+.card-deck-count.has-river {
+  border-radius: 24rpx;
+  background: rgba(58,122,138,0.08);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow: 0 2rpx 12rpx rgba(58,122,138,0.15);
+  gap: 2rpx;
+}
+.deck-count-main {
+  color: var(--accent-gold);
+  font-size: 22rpx;
+}
+.deck-count-sep {
+  color: var(--text-muted);
+  opacity: 0.4;
+  font-size: 20rpx;
+  margin: 0 2rpx;
+}
+.deck-count-river {
+  color: var(--accent-cyan);
+  font-size: 22rpx;
+}
+.river-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: var(--accent-cyan);
+  margin-left: 4rpx;
+}
+
+/* 底部浮动栏 - 墨韵质感 + 金色数字 */
+.deck-bottom-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-md) var(--space-lg);
+  background: var(--bg-card);
+  background-image:
+    linear-gradient(180deg, rgba(58,53,48,0.02), var(--bg-card)),
+    radial-gradient(ellipse 400rpx 100rpx at 50% 0%, rgba(58,53,48,0.02), transparent);
+  border-top: 1rpx solid var(--border-strong);
+  z-index: 30;
+  box-shadow: var(--shadow-elevated);
+  padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom));
+}
+.deck-bottom-bar::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, rgba(168,138,74,0.3), transparent);
+}
+
+.deck-bar-info {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  flex: 1;
+}
+
+.deck-bar-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.deck-bar-label {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  letter-spacing: 2rpx;
+}
+
+.deck-bar-num {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: var(--accent-gold);
+  letter-spacing: 1rpx;
+}
+
+.deck-bar-num.full {
+  color: var(--accent-jade);
+}
+
+.deck-bar-sep {
+  width: 1rpx;
+  height: 48rpx;
+  background: linear-gradient(180deg, transparent, var(--border-strong), transparent);
+}
+
+.deck-bar-finish {
+  padding: var(--space-sm) var(--space-xl);
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--accent-ink), var(--text-primary));
+  color: var(--text-inverse);
+  font-size: 30rpx;
+  font-weight: bold;
+  flex-shrink: 0;
+  letter-spacing: 4rpx;
+  box-shadow: var(--shadow-elevated);
+}
+
+.deck-bar-finish:active {
+  transform: scale(0.95);
+  opacity: 0.85;
+  box-shadow: var(--shadow-card);
+}

@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src/**/*.ts", "data/**/*.ts", "tests/**/*.ts"],
+  // 联机驱动工具跑在 node 里（http/fs/os），本仓没装 @types/node；
+  // 它由 esbuild 直接打包运行（npm run drive），不参与 tsc 类型检查。
+  "exclude": ["tests/net-drive.ts"]
+}
