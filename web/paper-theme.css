@@ -5775,3 +5775,131 @@ body {
 @media (max-width: 480px) {
   .hand { --card-h: 122px; }
 }
+
+/* ================================================================
+ * 2026-12-04 手牌放大 / 隐藏容器 / 悬停放大 + 百闻牌式夜色舞台
+ *
+ * 用户要求：手牌整体放大、手牌容器隐藏、划到哪张牌哪张牌就放大，
+ * 仍然保持扇形叠放；特效与 UI 参考《阴阳师：百闻牌》的夜色和风舞台与卡背。
+ * 本段放在文件末尾：同选择器下靠后的规则生效，用来覆盖前面几层主题。
+ * ================================================================ */
+
+/* ---- 1. 舞台：夜色水墨背景（assets/duel-bg.webp，AI 生成后转 WebP） ---- */
+.duel {
+  background:
+    radial-gradient(120% 85% at 50% 35%, rgba(8, 20, 46, .28), rgba(5, 10, 26, .86)),
+    url(assets/duel-bg.webp) center / cover no-repeat;
+}
+.duel .pbar.seat,
+.duel .field,
+.duel .lograil,
+.duel .dtzone {
+  box-shadow: 0 16px 36px rgba(3, 8, 22, .5);
+}
+.duel .field,
+.duel .dtzone,
+.duel .lograil { border-color: rgba(214, 178, 106, .42); }
+
+/* ---- 2. 手牌：去掉容器底板，整排放大，保持扇形叠放 ---- */
+.duel .dock { background: none; border-color: transparent; box-shadow: none; }
+.handwrap {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0;
+}
+.hand {
+  --card-h: clamp(176px, 25vh, 248px);
+  --step: max(26px, min(118px, calc((100cqw - var(--card-w) - 48px) / max(1, var(--n, 1) - 1))));
+  padding: 64px 12px 8px;
+  overflow: visible;
+}
+.hand .card { transition: transform .16s cubic-bezier(.22, .9, .24, 1), box-shadow .16s ease; }
+/* 悬停放大：把自己摆正、抬起来、放大到 1.42 倍并压在最上层（对手回合的牌也能放大看） */
+.hand .card:hover,
+.hand .card:focus-visible,
+.hand .card.disabled:hover {
+  z-index: 80 !important;
+  transform: translateY(-40px) rotate(0deg) scale(1.42) !important;
+  box-shadow: 0 24px 48px rgba(3, 8, 22, .6), 0 0 0 1px rgba(214, 178, 106, .8);
+}
+
+/* ---- 3. 非自己回合：卡面保持可读（只轻微降饱和，不再压暗 / 去色） ---- */
+.hand .card.disabled { opacity: 1; }
+.hand .card.disabled .cimg { filter: saturate(.8) brightness(.96); }
+.hand .card.disabled .cost { opacity: .9; }
+
+/* ---- 4. 底部提示条：百闻牌式半透明胶囊 ---- */
+.duel .dock .handlabel {
+  align-self: center;
+  flex: 0 0 auto;
+  width: fit-content;
+  max-width: 92%;
+  margin: 0 auto 4px;
+  padding: 5px 18px;
+  border-radius: 999px;
+  background: rgba(8, 16, 36, .74);
+  border: 1px solid rgba(214, 178, 106, .38);
+  color: #ecdfc4;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+}
+.duel .dock .handlabel::after { display: none; }
+.duel .dock .handlabel b { background: rgba(214, 178, 106, .22); color: #f6e3b2; }
+
+/* ---- 5. 结束回合：朱印式按钮 ---- */
+.duel .btn.primary.endbtn {
+  border-radius: 999px;
+  border: 1px solid rgba(226, 190, 118, .85);
+  background: linear-gradient(180deg, #b9452f, #8a2a1b);
+  color: #fff2d4;
+  letter-spacing: .12em;
+  box-shadow: 0 0 0 3px rgba(226, 190, 118, .22), 0 10px 24px rgba(3, 8, 22, .55);
+}
+.duel .btn.primary.endbtn:disabled { filter: grayscale(.6); opacity: .7; }
+
+/* ---- 6. 牌堆：卡背缩略图（assets/card-back.webp） ---- */
+.pnums .pn.deckpn { position: relative; padding-left: 28px; }
+.pnums .pn.deckpn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 20px;
+  height: 35px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: url(assets/card-back.webp) center / cover no-repeat;
+  box-shadow: 0 2px 6px rgba(3, 8, 22, .45);
+}
+
+/* ---- 7. 大厅拦截页（没有合法对战卡组时） ---- */
+.gatepanel { max-width: 560px; }
+.gatepanel .lgtitle { font-size: 30px; letter-spacing: .14em; }
+.gatepanel .lgsub { line-height: 1.7; }
+.gatemsg {
+  margin: 12px 0 2px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(176, 58, 38, .08);
+  border: 1px solid rgba(176, 58, 38, .3);
+  color: #8c2f1e;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+}
+.gatemsg.ok { background: rgba(38, 120, 82, .1); border-color: rgba(38, 120, 82, .32); color: #1f6b46; }
+.gatelabel { margin: 8px 0 2px; font-size: 12px; color: #7b705d; letter-spacing: .06em; text-align: center; }
+.lobbypanel .lgbtn.gatepreset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 56px;
+  padding: 9px 14px;
+  gap: 3px;
+  line-height: 1.35;
+}
+.gatepreset small { display: block; font-size: 11.5px; color: #8a7f6c; letter-spacing: .04em; }

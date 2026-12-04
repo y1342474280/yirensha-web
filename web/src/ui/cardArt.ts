@@ -23,10 +23,14 @@ export function hasCardArt(name: string): boolean {
 /**
  * 卡图 <img>（带占位退化）：图缺失时容器加 noart，露出卡名文字。
  * 用内联 onerror —— 这类图由字符串模板渲染，逐张绑事件不值得。
+ *
+ * `eager`：手牌 / 场上 / 悬浮大图这类「必须立刻能看见」的图不要 lazy。
+ * 实战里这些 <img> 会随每次状态刷新重建，lazy 会一直停在 pending，
+ * 表现为手牌一片空白（2026-12-04 实测复现）。
  */
-export function cardImgHtml(name: string, cls = ''): string {
+export function cardImgHtml(name: string, cls = '', eager = false): string {
   if (!hasCardArt(name)) {
     return `<div class="noart-ph ${cls}"><span>${name}</span></div>`;
   }
-  return `<img class="${cls}" src="${cardArtSrc(name)}" alt="${name}" draggable="false" loading="lazy" onerror="this.classList.add('broken')" />`;
+  return `<img class="${cls}" src="${cardArtSrc(name)}" alt="${name}" draggable="false"${eager ? '' : ' loading="lazy"'} onerror="this.classList.add('broken')" />`;
 }

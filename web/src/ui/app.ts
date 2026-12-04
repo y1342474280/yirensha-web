@@ -639,7 +639,7 @@ export class UI {
       </div>
       <div class="pnums">
         <span class="pn" title="${esc(this.atkTip(p))}"><b class="atk">${this.totalAtk(p)}</b><i>攻击</i></span>
-        <span class="pn" title="牌堆剩余 ${ps.deck.length} 张"><b>${ps.deck.length}</b><i>牌堆</i></span>
+        <span class="pn deckpn" title="牌堆剩余 ${ps.deck.length} 张"><b>${ps.deck.length}</b><i>牌堆</i></span>
         ${this.tiersHtml(ps.tiers)}
       </div>
       <div class="pzones">${this.riverBtnHtml(p)}</div>
@@ -848,7 +848,7 @@ export class UI {
       }
       const seal = cat === 'equip' ? '装' : isStatus ? '态' : '卡';
       return `<div class="fcell type-${cat} ${subClass(sub)}" data-fieldcard="${c}" title="${esc(st.def(c).text)}">
-        ${cardImgHtml(st.name(c), 'cimg')}
+        ${cardImgHtml(st.name(c), 'cimg', true)}
         <span class="fseal">${seal}</span>
         <span class="fstats">${esc(sub)}${atk} · ${dur}</span>
         ${act}
@@ -912,7 +912,7 @@ export class UI {
                  draggable="${enabled && !this.pending ? 'true' : 'false'}"
                  style="--i:${idx};--off:${off.toFixed(2)}"
                  title="${esc(tip)}">
-      ${cardImgHtml(d.name, 'cimg')}
+      ${cardImgHtml(d.name, 'cimg', true)}
       ${costTxt}
     </div>`;
   }
@@ -1055,7 +1055,7 @@ export class UI {
         <div class="cptitle"><b>${esc(d.name)}${isLegendary(d.name) ? '<span class="dklegend">传说</span>' : ''}</b><span>${esc(d.type)} · ${esc(d.sub)} · ${d.tier} 阶</span></div>
         <button class="cpclose" id="peekclose" title="收起（Esc）">✕</button>
       </div>
-      <div class="cpimg">${cardImgHtml(d.name)}</div>
+      <div class="cpimg">${cardImgHtml(d.name, '', true)}</div>
       <div class="cpops">
         ${
           fromHand
@@ -1608,7 +1608,7 @@ export class UI {
     const d = this.st.def(c);
     const el = document.createElement('div');
     el.className = 'dragghost';
-    el.innerHTML = cardImgHtml(d.name, 'cimg');
+    el.innerHTML = cardImgHtml(d.name, 'cimg', true);
     return el;
   }
 

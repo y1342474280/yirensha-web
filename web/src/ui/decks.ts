@@ -26,6 +26,7 @@ import {
   validateDeck,
 } from '../core/deck';
 import { HEROES, heroDef, heroList, isHero } from '../core/heroes';
+import { presetById } from '../core/presets';
 import { HERO_ART } from './heroArt.gen';
 import { cardImgHtml } from './cardArt';
 
@@ -104,6 +105,44 @@ export function battleDeckSpec(): DeckSpec | null {
   if (!d) return null;
   const spec = deckSpec(d);
   return deckComplete(spec).ok ? spec : null;
+}
+
+/**
+ * 对战卡组检查（大厅 / 房间拦截页用）。
+ *
+ * 与 `battleDeckCode()` 的区别：那个只回「有没有可用码」，这个把**为什么不可用**
+ * 讲清楚给玩家看（没卡组 / 没设对战卡组 / 张数不对 / 没绑英雄）。
+ */
+export function battleDeckCheck(): { ok: boolean; why: string } {
+  const f = loadFile();
+  if (f.decks.length === 0) return { ok: false, why: '你还没有任何卡组' };
+  const d = f.decks.find((x) => x.id === f.battle);
+  if (!d) return { ok: false, why: '还没有把某个卡组设为「对战卡组」' };
+  const v = deckComplete(deckSpec(d));
+  if (!v.ok) return { ok: false, why: `对战卡组「${d.name}」不能用：${v.why}` };
+  return { ok: true, why: '' };
+}
+
+/**
+ * 一键导入一套预设卡组并设为对战卡组（用户 2026-12-04）。
+ * 预设本身在 core/presets.ts 里过 `deckComplete`，这里只负责落盘。
+ */
+export function importPresetDeck(presetId: string): boolean {
+  const r = presetById(presetId);
+  if (!r || !r.spec) return false;
+  const f = loadFile();
+  const id = newId();
+  f.decks.push({
+    id,
+    name: r.preset.name,
+    deck: [...r.spec.deck],
+    river: [...r.spec.river],
+    hero: r.spec.hero,
+    ts: Date.now(),
+  });
+  f.battle = id;
+  saveFile(f);
+  return true;
 }
 
 // ================================================================ 管理界面

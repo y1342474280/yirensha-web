@@ -16,6 +16,7 @@ import { CardId, ChainLink, PlayerId, Target, upgradeTier, newTiers, tierLabel, 
 import { CARDS } from '../data/cards';
 import { checkAdd, decodeDeckCode, deckComplete, encodeDeckCode, specToNames, tryImportCode, validateDeck } from '../src/core/deck';
 import { HEROES, heroDef, heroList, isHero } from '../src/core/heroes';
+import { presetById, resolvePresets } from '../src/core/presets';
 import { heroSk } from '../src/core/state';
 import { heroActives, heroEndTurn, useHeroSkill } from '../src/core/heroSkills';
 import { heroAtkBonus, heroSpellBonus } from '../src/core/heroMods';
@@ -6479,6 +6480,27 @@ console.log('\n【卡组构筑 · 引擎装载自定义卡组】');
   eq('P0 总牌数 35（30 + 5）', st.p[0].deck.length + st.p[0].hand.length + st.p[0].river.length, 35);
 }
 
+
+console.log('\n【预设卡组 · 大厅拦截页一键开打】');
+{
+  const rs = resolvePresets();
+  eq('预设卡组共 3 套', rs.length, 3);
+  for (const r of rs) {
+    const p = r.preset;
+    eq(`${p.name} 牌堆 30 张`, p.deck.length, 30);
+    eq(`${p.name} 牌河 5 张`, p.river.length, 5);
+    ok(`${p.name} 英雄存在（${p.hero}）`, isHero(p.hero));
+    eq(`${p.name} 通过对战卡组校验`, r.why, '');
+    ok(`${p.name} 能导出卡组码`, r.code.startsWith('YRD2-'));
+    ok(`${p.name} 卡组码能导入`, tryImportCode(r.code).ok);
+    const names = [...p.deck, ...p.river];
+    ok(`${p.name} 全部卡牌已实现`, names.every((n) => IMPLEMENTED.has(n)), names.filter((n) => !IMPLEMENTED.has(n)).join('、'));
+  }
+  ok('三套预设风格互不相同', new Set(rs.map((r) => r.preset.style)).size === 3);
+  ok('三套预设英雄互不相同', new Set(rs.map((r) => r.preset.hero)).size === 3);
+  ok('按 id 取预设可用', presetById('preset-burn') != null);
+  eq('未知 id 取不到', presetById('preset-none'), null);
+}
 
 // ================================================================ 英雄系统
 

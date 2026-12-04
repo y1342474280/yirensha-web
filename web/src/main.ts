@@ -6,8 +6,9 @@
  */
 import { UI } from './ui/app';
 import { NetClient } from './net/client';
-import { battleDeckCode, openDeckManager } from './ui/decks';
+import { battleDeckCheck, battleDeckCode, importPresetDeck, openDeckManager } from './ui/decks';
 import { openRulebook } from './ui/rules';
+import { PRESETS } from './core/presets';
 // 字段登记表也挂到全局：字段归属是设计者的数据，允许在控制台里临时补一条试效果
 import { FIELD_CARDS } from './core/fields';
 
@@ -62,6 +63,91 @@ function bootNet(code: string): void {
 
 // ---------------------------------------------------------------- 大厅
 
+function goRoom(code: string): void {
+  location.href = `${location.pathname}?room=${code}`;
+}
+
+/** 卡组就绪后真正进房间：已经在房间地址上就直接开局，否则跳过去 */
+function proceed(code: string, fromRoom: boolean): void {
+  if (fromRoom) bootNet(code);
+  else goRoom(code);
+}
+
+/**
+ * 进房间前统一拦一道（用户 2026-12-04）：
+ * 没有合法对战卡组就停在拦截页，说明原因、给「去构建卡组」按钮，
+ * 并列出三套预设卡组一键开打。判定与联机校验共用 core/deck 的 deckComplete。
+ */
+let gateTimer = 0;
+let gateSig = '';
+
+function enterRoom(code: string, fromRoom: boolean): void {
+  if (battleDeckCheck().ok) {
+    proceed(code, fromRoom);
+    return;
+  }
+  renderGate(code, fromRoom);
+  if (!gateTimer) {
+    // 玩家在卡组管理器里补好卡组后关掉面板，这里把拦截页刷新成「可以进房间」
+    gateTimer = window.setInterval(() => {
+      const app = document.getElementById('app');
+      if (!app || !app.querySelector('.gatepanel')) {
+        window.clearInterval(gateTimer);
+        gateTimer = 0;
+        return;
+      }
+      renderGate(code, fromRoom);
+    }, 700);
+  }
+}
+
+function renderGate(code: string, fromRoom: boolean): void {
+  const app = document.getElementById('app')!;
+  const chk = battleDeckCheck();
+  const sig = `${chk.ok}|${chk.why}`;
+  // 状态没变就不重绘 —— 否则会把玩家正在点的按钮换掉
+  if (sig === gateSig && app.querySelector('.gatepanel')) return;
+  gateSig = sig;
+  const presets = PRESETS.map(
+    (p) =>
+      `<button class="lgbtn gatepreset" data-preset="${p.id}">${p.name} · ${p.hero}<small>${p.style}</small></button>`,
+  ).join('');
+  app.innerHTML = `
+    <div class="lobbybg">
+      <div class="lobbypanel gatepanel">
+        <h1 class="lgtitle">${chk.ok ? '卡组就绪' : '先备一副卡组'}</h1>
+        <div class="lgsub">${
+          chk.ok ? `对战卡组已通过校验，可以进入房间 ${code}` : '对战需要一副合法的对战卡组：牌堆 30 张 + 牌河 5 张，并绑定一位英雄'
+        }</div>
+        <div class="gatemsg${chk.ok ? ' ok' : ''}">${chk.ok ? '✓ 已设为对战卡组' : `⚠ ${chk.why}`}</div>
+        <div class="lgcol">
+          ${
+            chk.ok
+              ? `<button class="lgbtn primary" id="gatego">进入房间 ${code}</button>`
+              : `<button class="lgbtn primary" id="gatebuild">去构建卡组</button>
+                 <div class="gatelabel">或者直接用一套预设卡组开局（导入后自动设为对战卡组）</div>
+                 ${presets}`
+          }
+          ${fromRoom ? '<button class="lgbtn" id="gateback">回大厅</button>' : ''}
+        </div>
+      </div>
+    </div>`;
+  const q = <T extends HTMLElement>(sel: string): T | null => app.querySelector<T>(sel);
+  q<HTMLButtonElement>('#gatego')?.addEventListener('click', () => proceed(code, fromRoom));
+  q<HTMLButtonElement>('#gatebuild')?.addEventListener('click', () => openDeckManager());
+  q<HTMLButtonElement>('#gateback')?.addEventListener('click', () => {
+    window.clearInterval(gateTimer);
+    gateTimer = 0;
+    location.href = location.pathname;
+  });
+  app.querySelectorAll<HTMLButtonElement>('.gatepreset').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (importPresetDeck(btn.dataset.preset ?? '')) proceed(code, fromRoom);
+      else renderGate(code, fromRoom);
+    });
+  });
+}
+
 function lobby(): void {
   const app = document.getElementById('app')!;
   app.innerHTML = `
@@ -80,12 +166,10 @@ function lobby(): void {
         </div>
       </div>
     </div>`;
-  app.querySelector<HTMLButtonElement>('#create')!.onclick = () => {
-    location.href = `${location.pathname}?room=${genRoom()}`;
-  };
+  app.querySelector<HTMLButtonElement>('#create')!.onclick = () => enterRoom(genRoom(), false);
   const join = () => {
     const v = app.querySelector<HTMLInputElement>('#code')!.value.trim().toUpperCase();
-    if (v.length >= 3) location.href = `${location.pathname}?room=${v}`;
+    if (v.length >= 3) enterRoom(v, false);
   };
   app.querySelector<HTMLButtonElement>('#join')!.onclick = join;
   app.querySelector<HTMLInputElement>('#code')!.addEventListener('keydown', (ev) => {
@@ -95,5 +179,5 @@ function lobby(): void {
   app.querySelector<HTMLButtonElement>('#rules')!.onclick = () => openRulebook();
 }
 
-if (room) bootNet(room);
+if (room) enterRoom(room, true);
 else lobby();
