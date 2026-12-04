@@ -220,7 +220,6 @@ function assertIsolation(sess: GameSession, tag: string): void {
 
 // ================================================================ 1. 认知隔离
 
-console.error(`[probe] block 1 @ line 223`);
 {
   const { sess } = makeSession();
   await waitIdle(sess);
@@ -240,7 +239,6 @@ function prime(sess: GameSession): void {
 
 // ================================================================ 2. 通信 + 响应 + 连锁
 
-console.error(`[probe] block 2 @ line 242`);
 {
   const { sess, a, b } = makeSession();
   await waitIdle(sess);
@@ -286,7 +284,6 @@ console.error(`[probe] block 2 @ line 242`);
 
 // ================================================================ 3. 回答安全：不是问你的问题不许答
 
-console.error(`[probe] block 3 @ line 287`);
 {
   const { sess, a, b } = makeSession();
   await waitIdle(sess);
@@ -318,7 +315,6 @@ console.error(`[probe] block 3 @ line 287`);
 
 // ================================================================ 3b. 答案值域校验（防作弊）
 
-console.error(`[probe] block 4 @ line 318`);
 {
   const { sess, a, b } = makeSession();
   await waitIdle(sess);
@@ -351,7 +347,6 @@ console.error(`[probe] block 4 @ line 318`);
 
 // ================================================================ 3c. 可选 pick 的取消（核心回归）
 
-console.error(`[probe] block 5 @ line 350`);
 {
   const { sess, a, b } = makeSession();
   await waitIdle(sess);
@@ -387,7 +382,6 @@ console.error(`[probe] block 5 @ line 350`);
 
 // ================================================================ 3d. 非法回答 → 重发同一问题（不死锁）
 
-console.error(`[probe] block 6 @ line 385`);
 {
   const { sess, a, b } = makeSession();
   await waitIdle(sess);
@@ -419,7 +413,6 @@ console.error(`[probe] block 6 @ line 385`);
 
 // ================================================================ 4. 重连
 
-console.error(`[probe] block 7 @ line 416`);
 {
   const { sess, b } = makeSession();
   await waitIdle(sess);
@@ -449,7 +442,6 @@ console.error(`[probe] block 7 @ line 416`);
 
 // ================================================================ 5. 端到端：连续回合对打（线路压力 + 隔离回归）
 
-console.error(`[probe] block 8 @ line 445`);
 {
   const sess = GameSession.create(20261021, ['keyA', 'keyB'], ['A', 'B']);
   const conns: FakeConn[] = [];
@@ -491,7 +483,6 @@ console.error(`[probe] block 8 @ line 445`);
 }
 
 // ================================================================ 对战卡组装载（2026-10-21）
-console.error(`[probe] block 9 @ line 486`);
 {
   // 双方 hello 带「对战卡组码」，建局时各自装载；非法码回默认牌池并记录原因
   const pool = CARDS.map((c, id) => ({ c, id })).filter(
@@ -529,7 +520,6 @@ console.error(`[probe] block 9 @ line 486`);
 
 // ================================================================ 0. DO 路径解析（房间码）
 // 历史 bug：parts[1] 取错下标拿到字面量 'room'，welcome 污染地址栏与邀请链接
-console.error(`[probe] block 10 @ line 523`);
 {
   eq('房间码解析：标准路径取第三段', roomFromPath('/api/room/ABCD/ws'), 'ABCD');
   eq('房间码解析：小写统一成大写', roomFromPath('/api/room/ab12/ws'), 'AB12');
@@ -539,7 +529,6 @@ console.error(`[probe] block 10 @ line 523`);
 }
 
 console.log('\n【掉线 · 20 分钟无操作自动掉线（用户 2026-10-22）】');
-console.error(`[probe] block 11 @ line 532`);
 {
   eq('超时时长 = 20 分钟', IDLE_TIMEOUT_MS, 20 * 60 * 1000);
   eq('从没收到过消息 → 不踢', idleKickDue(0, Date.now()), false);
@@ -550,7 +539,6 @@ console.error(`[probe] block 11 @ line 532`);
 }
 
 console.log('\n【连接 · 玩家连上之前的提问不会永久卡死（2026-10-22 驱动工具抓出）】');
-console.error(`[probe] block 12 @ line 542`);
 {
   // 建局即开跑：此刻一条连接都没有，第一个提问（抽牌后 升阶/取牌）会挂在
   // "等这个座位连上"上 —— 修好之前它既不在 pending 里，也没有任何东西唤醒它。
@@ -573,5 +561,6 @@ console.log(`联机测试：通过 ${pass}｜失败 ${fail}`);
 if (fail > 0) {
   console.log('\n失败项：');
   for (const f of fails) console.log('  - ' + f);
-  process.exit(1);
 }
+// 多个已结束/悬挂会话仍可能持有自动应答定时器；测试结论已输出，显式退出避免命令挂住。
+process.exit(fail > 0 ? 1 : 0);

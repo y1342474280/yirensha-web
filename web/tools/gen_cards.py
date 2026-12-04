@@ -2,8 +2,9 @@
 """从 卡表_结构化.csv 生成 data/cards.ts。只做数据转换，不含规则。"""
 import csv, io, json, re, os
 
-SRC = r"E:/kapai/卡表_结构化.csv"
-DST = r"E:/kapai/web/data/cards.ts"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+SRC = os.path.join(ROOT, 'docs', 'data', '卡表_结构化.csv')
+DST = os.path.join(ROOT, 'web', 'data', 'cards.ts')
 
 TIER = {"一阶": 1, "二阶": 2, "三阶": 3}
 

@@ -12,7 +12,7 @@ import { isSecretTo } from '../src/core/view';
 import { registerBanWaiver, unregisterBanWaiver } from '../src/core/bans';
 import type { PointCtx } from '../src/core/timing';
 import { EngineIO, PickCtx, ResonCtx, ResponseCtx, TargetCtx, ChoiceCtx, ScryCtx, ScryAnswer, DiceInfo } from '../src/core/io';
-import { CardId, PlayerId, Target, upgradeTier, newTiers, tierLabel, Rng } from '../src/core/types';
+import { CardId, ChainLink, PlayerId, Target, upgradeTier, newTiers, tierLabel, Rng } from '../src/core/types';
 import { CARDS } from '../data/cards';
 import { checkAdd, decodeDeckCode, deckComplete, encodeDeckCode, specToNames, tryImportCode, validateDeck } from '../src/core/deck';
 import { HEROES, heroDef, heroList, isHero } from '../src/core/heroes';
@@ -115,6 +115,21 @@ function ok(name: string, cond: boolean, detail = ''): void {
 
 function eq(name: string, actual: unknown, expected: unknown): void {
   ok(name, actual === expected, `实际 ${String(actual)}，期望 ${String(expected)}`);
+}
+
+type FakeChainLink = Pick<ChainLink, 'id' | 'name' | 'speed' | 'caster'> &
+  Partial<Omit<ChainLink, 'id' | 'name' | 'speed' | 'caster'>>;
+
+/** 响应枚举测试只关心少数字段；其余字段按“无卡牌/无目标/未无效”补齐。 */
+function fakeChainLink(link: FakeChainLink): ChainLink {
+  return {
+    card: null,
+    negateTarget: null,
+    target: null,
+    negated: false,
+    payload: {},
+    ...link,
+  };
 }
 
 /**
@@ -1823,15 +1838,15 @@ console.log('\n【共鸣 · 定风珠（连锁响应型）【风】字段判定�
   const { eng } = fresh();
   const df = toRiver(eng, 0, '定风珠');
   // 名字里带"风"的卡 → 该接
-  const windLink = { id: 999, name: '神风', speed: 2, caster: 1 as PlayerId };
+  const windLink = fakeChainLink({ id: 999, name: '神风', speed: 2, caster: 1 });
   eq('对【神风】可以接', eng.buildResponseOptionsPublic(0, windLink).some((o) => o.card === df), true);
-  const windLink2 = { id: 998, name: '狂风刃卷', speed: 2, caster: 1 as PlayerId };
+  const windLink2 = fakeChainLink({ id: 998, name: '狂风刃卷', speed: 2, caster: 1 });
   eq('对【狂风刃卷】可以接', eng.buildResponseOptionsPublic(0, windLink2).some((o) => o.card === df), true);
   // 名字里没"风" → 不该接
-  const plainLink = { id: 997, name: '星陨', speed: 2, caster: 1 as PlayerId };
+  const plainLink = fakeChainLink({ id: 997, name: '星陨', speed: 2, caster: 1 });
   eq('对【星陨】不接', eng.buildResponseOptionsPublic(0, plainLink).some((o) => o.card === df), false);
   // 自己打出去的牌不接
-  const ownLink = { id: 996, name: '神风', speed: 2, caster: 0 as PlayerId };
+  const ownLink = fakeChainLink({ id: 996, name: '神风', speed: 2, caster: 0 });
   eq('自己打的不接', eng.buildResponseOptionsPublic(0, ownLink).some((o) => o.card === df), false);
 
   // 提示要点名目标和字段
@@ -2503,9 +2518,9 @@ console.log('\n【余烬 · 迟徘徊：手牌没有非状态牌时不出现】'
   eng.st.toGrave(chi);
   const st1 = mint(eng, 1, '生生流转'); // 状态牌
   eng.st.place(st1, 'hand', 1);
-  const opts = eng.buildResponseOptionsPublic(1, {
+  const opts = eng.buildResponseOptionsPublic(1, fakeChainLink({
     id: 1, name: '攻击', speed: 1, caster: 0, payload: { isAttack: true },
-  });
+  }));
   eq('不提供假选项', opts.some((o) => eng.st.name(o.card) === '迟徘徊'), false);
 }
 
@@ -2515,7 +2530,7 @@ console.log('\n【余烬 · 无效无效：死路诚实不可用（wiki 8.2.7.2�
   const w = mint(eng, 0, '无效无效');
   eng.st.toGrave(w);
   eq('不进 freeEmber（unavailable 拦截）', eng.freeEmber(0).includes(w), false);
-  const opts = eng.buildResponseOptionsPublic(1, { id: 1, name: 'X', speed: 1, caster: 0 });
+  const opts = eng.buildResponseOptionsPublic(1, fakeChainLink({ id: 1, name: 'X', speed: 1, caster: 0 }));
   eq('不进响应选项', opts.some((o) => eng.st.name(o.card) === '无效无效'), false);
 }
 

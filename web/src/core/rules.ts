@@ -20,7 +20,7 @@ import { dealDamage, grantArmor, healPlayer } from './combat';
 import { banStatus, hasBanWaiver } from './bans';
 import { ACTIVES, EFFECTS, PREVENTS, TRIGGERS, recomputeAuras } from './effects';
 import { ongoingTurnEnd, ongoingTurnStart, rollFortune, scry } from './fortune';
-import { EngineIO, NullIO, ResonCtx as IoResonCtx, ResponseOption } from './io';
+import { EngineIO, NullIO, ResonCtx as IoResonCtx, ResponseOption, hiddenHandLabels } from './io';
 import { checkRequirement } from './requires';
 import { RESONANCE, ResonCtx, ResonDef, ResonEvent, resonanceTierOk } from './resonance';
 import { EMBER, EmberDef } from './ember';
@@ -94,12 +94,93 @@ import {
   upgradeTier,
 } from './types';
 
-var CATEGORY_CN = { spell: "法术", equip: "装备", status: "状态" };
+/**
+ * 升阶弹窗说明文案（wiki 5.2.3）。可升 = 等阶并列最低且未满 3 阶的类别；
+ * 高于最低的点名挡住，已满 3 阶的单独说明（区分"满"与"高于最低"）。
+ * 断言被 tests/run.ts 锁定（2/1/1 / 1/1/1 / 3/3/3 / 3/1/1 四组文案）。
+ */
+export function upgradeNote(t: Tiers): string {
+  const min = tierMin(t);
+  const cats: [string, number][] = [
+    ["法术", t.spell],
+    ["装备", t.equip],
+    ["状态", t.status],
+  ];
+  const open: string[] = [];
+  const blocked: string[] = [];
+  const full: string[] = [];
+  for (const [name, tier] of cats) {
+    if (tier >= 3) full.push(name);
+    else if (tier > min) blocked.push(`${name} ${tier} 阶高于最低 ${min} 阶`);
+    else open.push(name);
+  }
+  const parts: string[] = [];
+  if (open.length === 3) parts.push("三类等阶并列最低，任选其一");
+  else if (open.length > 1) parts.push(`可升：${open.join("/")}（并列最低 ${min} 阶，任选其一）`);
+  else if (open.length === 1) parts.push(`可升：${open[0]}（最低 ${min} 阶）`);
+  parts.push(...blocked, ...full.map((n) => `${n}已满 3 阶`));
+  return parts.join("；") || "已满 3 阶";
+}
+
+/** playCard 的可选参数（联机 intent 与内部调用共用） */
+interface PlayOpts {  /** 发动者（时点窗口里可能是非回合玩家） */
+  actor?: PlayerId;
+  /** 时点询问的时点 id */
+  window?: TimingPoint;
+  /** 时点询问的上下文 */
+  pointCtx?: PointCtx;
+  /** 聚神：额外 1 点灵能发动聚神 */
+  jushen?: boolean;
+  /** 万宝符等"当作哪张牌用"的模式 */
+  mode?: string;
+  /** 指定目标（万宝符等需要目标的牌） */
+  target?: Target | null;
+}
+
+/** attack 的可选参数 */
+interface AttackOpts {
+  /** 攻击者（默认回合玩家；借机攻击等场景由调用方给） */
+  attacker?: PlayerId;
+  /** 免费攻击（不耗灵能、不记次数的场合由调用方说明） */
+  free?: boolean;
+  /** 额外加成（英雄技能等） */
+  extra?: number;
+}
+
+/** 规则引擎写入连锁载荷的已知字段；其余卡牌自定义字段仍允许存在。 */
+interface ChainPayload extends Record<string, unknown> {
+  chainDepth?: number;
+  category?: Category;
+  jushen?: boolean;
+  mode?: string;
+  placeTo?: PlayerId;
+  isResonance?: boolean;
+  resonSelf?: CardId;
+  resonDetail?: ResonCtx['detail'];
+  isEmber?: boolean;
+  emberSelf?: CardId;
+  emberDetail?: ResonCtx['detail'];
+  isAttack?: boolean;
+  weapon?: CardId | null;
+  extra?: number;
+  heroSkill?: string;
+}
+
+function playerIdOf(value: unknown): PlayerId | undefined {
+  return value === 0 || value === 1 ? value : undefined;
+}
+
+function cardIdOf(value: unknown): CardId | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
+const CATEGORY_CN: Record<Category, string> = { spell: "法术", equip: "装备", status: "状态" };
+const CATEGORIES: Category[] = ["spell", "equip", "status"];
 function yuanmanOf(st: GameState, p: PlayerId) {
   const ps = st.p[p];
   return ps.tiers.spell + ps.tierBoost >= 3 && ps.tiers.equip + ps.tierBoost >= 3 && ps.tiers.status + ps.tierBoost >= 3;
 }
-function speedOf(st: GameState, card: CardId) {
+function speedOf(st: GameState, card: CardId): Speed {
   if (st.name(card) === "炎龙纵" && st.playedThisTurn.length > 0) return 3;
   if (st.name(card) === "潇湘八剑" && st.p[st.cards[card].owner].hp <= 10) return 3;
   if (st.name(card) === "潇湘水云" && st.p[st.cards[card].owner].hp <= 10) return 3;
@@ -108,7 +189,7 @@ function speedOf(st: GameState, card: CardId) {
   if (sub === "反制") return 3;
   return 0;
 }
-function responseSpeed(st: GameState, card: CardId, last: ChainLink) {
+function responseSpeed(st: GameState, card: CardId, last: ChainLink): Speed {
   if (st.name(card) === "万宝符") {
     const mode = wanbaofuModeAsResponse(st, last);
     if (mode === "神风") return 2;
@@ -116,7 +197,7 @@ function responseSpeed(st: GameState, card: CardId, last: ChainLink) {
   }
   return speedOf(st, card);
 }
-var COST_RULES = {
+const COST_RULES: Record<string, (st: GameState, p: PlayerId) => { cost: number; reason: string } | null> = {
   潇湘水云: (st: GameState, p: PlayerId) => st.p[p].hp <= 20 ? { cost: 0, reason: "生命 ≤ 20：此牌发动不消耗灵能" } : null,
   潇湘八剑: (st: GameState, p: PlayerId) => st.p[p].hp <= 20 ? { cost: 0, reason: "生命 ≤ 20：此牌发动不消耗灵能" } : null,
   // "展示此牌，其使用不消耗灵能" —— 自身免费
@@ -230,15 +311,15 @@ function canPlay(st: GameState, p: PlayerId, card: CardId) {
   }
   return { ok: true, why: "" };
 }
-function canUseActive(st: GameState, p: PlayerId, card: CardId, src: CardId | null) {
+function canUseActive(st: GameState, p: PlayerId, card: CardId, src: string | null = null) {
   if (st.gameOver != null) return { ok: false, why: "对局已结束" };
   const c = st.cards[card];
   if (c.zone !== "field" || c.controller !== p) return { ok: false, why: "不在你的装备区" };
   if (st.chain.length > 0) return { ok: false, why: "连锁结算中不能发动主动技" };
   if (st.phase !== "play") return { ok: false, why: "只能在主要阶段（出牌阶段）发动" };
-  const names = st.fusionSources(card).filter((n: number) => ACTIVES[n] != null);
+  const names = st.fusionSources(card).filter((n: string) => ACTIVES[n] != null);
   if (names.length === 0) return { ok: false, why: "这张牌没有主动技" };
-  const targets = src != null ? names.filter((n: number) => n === src) : names;
+  const targets = src != null ? names.filter((n: string) => n === src) : names;
   if (targets.length === 0) return { ok: false, why: "这张牌没有主动技" };
   let last = { ok: false, why: "这张牌没有主动技" };
   for (const n of targets) {
@@ -274,13 +355,13 @@ function canUseActive(st: GameState, p: PlayerId, card: CardId, src: CardId | nu
 function isNameBanned(st: GameState, p: PlayerId, name: string) {
   return st.p[p].bannedThisTurn.some((b) => b.turn === st.turn && b.name === name);
 }
-function canUseTrigger(st: GameState, p: PlayerId, card: CardId, point: string, ctx: PointCtx, src: CardId | null) {
+function canUseTrigger(st: GameState, p: PlayerId, card: CardId, point: TimingPoint, ctx: PointCtx, src: string | null = null) {
   if (st.gameOver != null && point !== "fatal") return { ok: false, why: "对局已结束" };
   const c = st.cards[card];
   if (c.zone !== "field" || c.controller !== p) return { ok: false, why: "不在你的装备区" };
-  const names = st.fusionSources(card).filter((n: number) => TRIGGERS[n] != null);
+  const names = st.fusionSources(card).filter((n: string) => TRIGGERS[n] != null);
   if (names.length === 0) return { ok: false, why: "这张牌没有触发式响应" };
-  const targets = src != null ? names.filter((n: number) => n === src) : names;
+  const targets = src != null ? names.filter((n: string) => n === src) : names;
   if (targets.length === 0) return { ok: false, why: "这张牌没有触发式响应" };
   let last = { ok: false, why: "这张牌没有触发式响应" };
   for (const n of targets) {
@@ -303,7 +384,7 @@ function canUseTrigger(st: GameState, p: PlayerId, card: CardId, point: string, 
   }
   return last;
 }
-function canPlayAtPoint(st: GameState, p: PlayerId, card: CardId, point: string, ctx = { actor: st.active }) {
+function canPlayAtPoint(st: GameState, p: PlayerId, card: CardId, point: TimingPoint, ctx: PointCtx = { actor: st.active }) {
   if (st.gameOver != null && point !== "fatal") return { ok: false, hint: "对局已结束" };
   if (!isInterrupt(st, card) && timingOf(st.name(card)).at == null) {
     return { ok: false, hint: "只有速攻/反制法术能在时点发动" };
@@ -359,7 +440,7 @@ function attackLimit(st: GameState, p: PlayerId) {
 }
 function attackTargets(st: GameState, p: PlayerId) {
   const opp = other(p);
-  const targets = [{ kind: "hero", player: opp }];
+  const targets: Target[] = [{ kind: "hero", player: opp }];
   const labels = [`P${opp} 英雄 (${st.p[opp].hp}HP)`];
   for (const id of st.p[opp].field) {
     if (st.sub(id) !== "宝具") continue;
@@ -401,11 +482,11 @@ function canRespond(st: GameState, p: PlayerId, card: CardId, last: ChainLink) {
   }
   return { ok: true, hint: `速度 ${sp}｜费用 ${c.cost}` };
 }
-var Resonance = class {
+class Resonance {
   /** 挂在哪个引擎上（读 st / io 用） */
   eng: Engine;
   /** 已经"醒过来"但玩家还没点头的共鸣卡（{card, ctx}） */
-  queue: { card: CardId; ctx: ResonCtx['detail'] extends never ? never : Record<string, unknown> }[] = [];
+  queue: { card: CardId; ctx: ResonCtx }[] = [];
   /** 正在结算共鸣 —— 此时所有新事件一律不再登记 */
   draining = false;
   /** 正在问玩家 / 正在入链结算的那张（UI 要点亮它，见 syncReady） */
@@ -432,7 +513,7 @@ var Resonance = class {
   emit(ev: ResonEvent, ctx: ResonCtx) {
     if (this.draining || this.eng.st.emitMuted) return;
     const st = this.eng.st;
-    for (const p of [0, 1]) {
+    for (const p of [0, 1] as PlayerId[]) {
       for (const c of st.p[p].river) {
         if (st.cards[c].zone !== "river") continue;
         const def = RESONANCE[st.name(c)];
@@ -475,6 +556,7 @@ var Resonance = class {
     try {
       while (this.queue.length > 0 && st.gameOver == null) {
         const entry = this.queue.shift();
+        if (entry == null) break;
         this.active = entry.card;
         this.syncReady();
         try {
@@ -526,15 +608,15 @@ var Resonance = class {
 };
 export class Engine {
   /** 鲁班·开物②：本次法术临时吃到的武器攻击力加成（结算完撤掉） */
-  pendingKaiwu: { card: CardId; amount: number } | null = null;
+  pendingKaiwu: { p: PlayerId; bonus: number; weapon: string } | null = null;
   /** 余烬事件队列：被事件吵醒、还没问玩家的墓地卡（{card, ev, ctx}） */
-  emberQueue: Record<string, unknown>[] = [];
+  emberQueue: { card: CardId; ev: ResonEvent; ctx: ResonCtx }[] = [];
   /** 正在结算余烬 —— 期间不再登记新事件 */
   emberDraining = false;
   /** 正在问玩家 / 正在结算的那张（UI 要点亮它） */
   emberActive: CardId | null = null;
   /** 事件时点队列 */
-  pointQueue: Record<string, unknown>[] = [];
+  pointQueue: { point: TimingPoint; ctx: PointCtx }[] = [];
   /** 正在问时点 —— 期间新登记的事件排队，不递归 */
   pointsDraining = false;
   /** 时点窗口刚问过的（连锁项 id → 座位 → 手牌），去重用 */
@@ -545,7 +627,7 @@ export class Engine {
   io!: EngineIO;
   /** 共鸣系统 */
   resonance!: Resonance;
-  constructor(seed: number, io: EngineIO, decks?: unknown) {
+  constructor(seed: number, io: EngineIO, decks?: (DeckSpec | null)[] | null) {
     /**
      * 鲁班·开物②：本次法术临时吃到的武器攻击力加成。
      * 伤害结算完（`heroPlayed`）要撤掉 —— 否则会变成永久法术强度。
@@ -759,7 +841,7 @@ export class Engine {
     if (this.emberDraining) return;
     if (this.st.emitMuted) return;
     const st = this.st;
-    for (const p of [0, 1]) {
+    for (const p of [0, 1] as PlayerId[]) {
       for (const c of st.p[p].grave) {
         if (st.cards[c].zone !== "grave") continue;
         const def = EMBER[st.name(c)];
@@ -794,6 +876,7 @@ export class Engine {
     try {
       while (this.emberQueue.length > 0) {
         const entry = this.emberQueue.shift();
+        if (entry == null) break;
         if (st.gameOver != null && entry.ev !== "fatal") continue;
         const self = entry.card;
         if (st.cards[self].zone !== "grave") continue;
@@ -932,7 +1015,7 @@ export class Engine {
   // -------------------------------------------------------------- 初始化
   setup(custom: (DeckSpec | null)[] | null) {
     const st = this.st;
-    const DECK = [
+    const DECK: [string, number][] = [
       ["星陨", 5],
       ["神风", 2],
       ["无效无效", 1],
@@ -981,7 +1064,7 @@ export class Engine {
     ];
     const RIVER = ["损魂烧命", "潜能爆发", "瞳瞳鬼眸"];
     const FULL_POOL = true;
-    for (const p of [0, 1]) {
+    for (const p of [0, 1] as PlayerId[]) {
       const spec = custom?.[p] ?? null;
       st.assignHero(p, spec?.hero);
       if (spec) {
@@ -1054,10 +1137,11 @@ export class Engine {
         const b = st.p[1].deck[i];
         st.p[0].deck[i] = b;
         st.p[1].deck[i] = a;
-        for (const [card, to] of [
+        const swaps: [CardId, PlayerId][] = [
           [a, 1],
           [b, 0]
-        ]) {
+        ];
+        for (const [card, to] of swaps) {
           st.cards[card].owner = to;
           st.cards[card].controller = to;
           st.cards[card].zoneOwner = to;
@@ -1077,7 +1161,7 @@ export class Engine {
     return st.fieldHas(0, "百彩青髓\xB7五仙蛊") || st.fieldHas(1, "百彩青髓\xB7五仙蛊");
   }
   // -------------------------------------------------------------- 回合
-  async beginTurn() {
+  async beginTurn(): Promise<void> {
     const st = this.st;
     if (st.gameOver != null) return;
     st.turn += 1;
@@ -1101,7 +1185,7 @@ export class Engine {
     st.say(`
 ─── 第 ${st.turn} 回合 \xB7 P${p} ───`);
     if (st.turn === 1) {
-      for (const q2 of [0, 1]) {
+      for (const q2 of [0, 1] as PlayerId[]) {
         const dp = st.p[q2].river.find((c) => st.name(c) === "底牌" && st.cards[c].counter === 0);
         if (dp == null) continue;
         const yes = await this.io.askChoice(q2, {
@@ -1142,7 +1226,7 @@ export class Engine {
     st.p[p].instantUsedThisTurn = false;
     st.playedThisTurn = [];
     st.gravedThisTurn = 0;
-    for (const q2 of [0, 1]) {
+    for (const q2 of [0, 1] as PlayerId[]) {
       for (const c of st.p[q2].field) {
         if (st.cards[c].mutedTurns > 0) st.cards[c].mutedTurns -= 1;
       }
@@ -1152,14 +1236,14 @@ export class Engine {
     st.p[p].stats.draws = 0;
     st.p[p].stats.lost = 0;
     st.p[p].stats.lostBy = newLostBy();
-    for (const w of [0, 1]) {
+    for (const w of [0, 1] as PlayerId[]) {
       st.p[w].discardedLast = st.p[w].stats.discarded;
       st.p[w].stats.discarded = [];
     }
     st.p[p].stats.dmgDealt = 0;
     st.p[p].stats.spells = 0;
     st.scryCountThisTurn = [0, 0];
-    for (const q2 of [0, 1]) {
+    for (const q2 of [0, 1] as PlayerId[]) {
       for (const g of st.p[q2].grave) {
         if (st.name(g) === "生死簿" && st.cards[g].counter > 0) {
           st.cards[g].counter = 0;
@@ -1182,6 +1266,7 @@ export class Engine {
     if (dueFx.length > 0) {
       st.delayed = st.delayed.filter((d) => !dueFx.includes(d));
       for (const d of dueFx) {
+        if (d.kind !== "win") continue;
         st.gameOver = d.p;
         st.say(`=== P${d.p} 因【我视我图\xB7天下覆】获得游戏胜利 ===`);
       }
@@ -1234,7 +1319,7 @@ export class Engine {
     const t = st.p[p].tiers;
     const opts = [];
     const hints = [];
-    for (const c of ["spell", "equip", "status"]) {
+    for (const c of CATEGORIES) {
       const next = this.wuxianGuOn() ? null : upgradeTier(t, c);
       const label = c === "spell" ? "法术" : c === "equip" ? "装备" : "状态";
       if (next) {
@@ -1255,7 +1340,7 @@ export class Engine {
       });
       const idx = Math.max(0, Math.min(opts.length - 1, pick));
       if (opts[idx].startsWith("升阶")) {
-        const cats = ["spell", "equip", "status"].filter((c2) => upgradeTier(t, c2));
+        const cats = CATEGORIES.filter((c2) => upgradeTier(t, c2) != null);
         const c = cats[Math.min(idx, cats.length - 1)];
         const next = upgradeTier(t, c);
         if (next) {
@@ -1263,8 +1348,8 @@ export class Engine {
           st.say(`升阶 → ${tierLabel(next)}`);
           if (heroExtraUpgrade(st, p)) {
             const t2 = st.p[p].tiers;
-            const cats2 = ["spell", "equip", "status"].filter(
-              (c2) => upgradeTier(t2, c2)
+            const cats2 = CATEGORIES.filter(
+              (c2) => upgradeTier(t2, c2) != null
             );
             if (cats2.length > 0) {
               const pick2 = await this.io.askChoice(p, {
@@ -1282,8 +1367,10 @@ export class Engine {
         }
       } else {
         const c = st.p[p].river.shift();
-        st.place(c, "hand", p);
-        st.say(`从牌河取【${st.name(c)}】`);
+        if (c != null) {
+          st.place(c, "hand", p);
+          st.say(`从牌河取【${st.name(c)}】`);
+        }
       }
     }
     await this.phasePoint("drawEnd");
@@ -1371,7 +1458,7 @@ export class Engine {
       }
       st.sneakReturn = [];
     }
-    for (const q of [0, 1]) {
+    for (const q of [0, 1] as PlayerId[]) {
       if (st.gameOver != null) break;
       const mz = st.p[q].hand.find((c) => st.name(c) === "魔种");
       if (mz == null) continue;
@@ -1381,7 +1468,7 @@ export class Engine {
         await dealDamage(st, this.io, null, { kind: "hero", player: q }, 8, { kind: "status" });
       }
     }
-    for (const q of [0, 1]) {
+    for (const q of [0, 1] as PlayerId[]) {
       if (st.p[q].fakeLifeTurn === st.turn && st.gameOver == null) {
         const healed = st.p[q].healTakenTurn === st.turn ? st.p[q].healTakenAmount : 0;
         if (healed > 0) {
@@ -1447,7 +1534,7 @@ export class Engine {
       st.say(`【婆娑酒杯】回合结束恢复所有灵能 → ${st.p[p].energy}/${st.p[p].energyMax}`);
     }
     heroPostEnergy(this, p);
-    const vulnForever = [0, 1].some(
+    const vulnForever = ([0, 1] as PlayerId[]).some(
       (q) => st.fieldHas(q, "南疆毒囊")
     );
     if (vulnForever) {
@@ -1458,12 +1545,12 @@ export class Engine {
       st.say(`P${p} 的易伤 ${st.p[p].vuln} 未触发，回合结束清空`);
       st.p[p].vuln = 0;
     }
-    for (const side of [0, 1]) {
+    for (const side of [0, 1] as PlayerId[]) {
       if (st.p[side].dmgBoostTurn === st.turn) {
         st.p[side].dmgBoostTurn = -1;
       }
     }
-    for (const side of [0, 1]) {
+    for (const side of [0, 1] as PlayerId[]) {
       st.hpLowStreak[side] = st.p[side].hp <= 15 ? st.hpLowStreak[side] + 1 : 0;
     }
     if (st.p[p].tierBoost > 0) {
@@ -1497,7 +1584,7 @@ export class Engine {
    *  - 时点询问   → 传 `window`（时点 id），走 `canPlayAtPoint`；此时发动者可能是
    *                 非回合玩家（`actor`），所以不能再默认取 `st.active`
    */
-  async playCard(card: CardId, opts: Record<string, unknown> | null) {
+  async playCard(card: CardId, opts: PlayOpts | null = null) {
     const st = this.st;
     const p = opts?.actor ?? (st.cards[card].xiayuFreeTurn === st.turn ? st.cards[card].zoneOwner : st.active);
     let guanshanAttack = false;
@@ -1644,7 +1731,7 @@ export class Engine {
       mode = ["神风", "净化", "卸力"][Math.max(0, Math.min(2, idx))];
     }
     st.place(card, "chain", st.cards[card].owner);
-    let placeTo;
+    let placeTo: PlayerId | undefined;
     if (cat === "status") {
       const sub = st.def(card).sub;
       if (sub === "中性") {
@@ -1673,7 +1760,7 @@ export class Engine {
       "迟徘徊"
     ]);
     const negateAtPoint = opts?.window != null && NEGATE_BY_POINT.has(name) && st.chain.length > 0 ? st.chain[st.chain.length - 1].id : null;
-    const link = {
+    const link: ChainLink = {
       id: st.nextLinkId++,
       caster: p,
       card,
@@ -1712,7 +1799,7 @@ P${p} 打出【${name}】${cost.cost === 0 ? `（${cost.reason}）` : ""}`);
    * 装备的记在 `cards[].activeTurn` 上。
    */
   async useHeroSkill(p: PlayerId, skill: string) {
-    return useHeroSkill(this, p, skill);
+    return useHeroSkillImpl(this, p, skill);
   }
   /**
    * 发动装备的主动技（点卡）。
@@ -1806,11 +1893,11 @@ P${p} 发动【${src}】主动技：${def.label}`);
    * 阶段时点：先抖掉攒下的事件时点，再问这个阶段时点。
    * 顺序不能反 —— 事件（例如刚刚结算完的伤害）在因果上先发生。
    */
-  async phasePoint(point: string, ctx) {
+  async phasePoint(point: TimingPoint, ctx?: PointCtx) {
     await this.flushPoints();
     await this.askAtPoint(point, ctx ?? { actor: this.st.active });
   }
-  async askAtPoint(point: string, ctx) {
+  async askAtPoint(point: TimingPoint, ctx: PointCtx) {
     const st = this.st;
     if (st.gameOver != null && point !== "fatal") return;
     if (isLinkPoint(point)) {
@@ -1821,12 +1908,13 @@ P${p} 发动【${src}】主动技：${def.label}`);
     if (!this.shouldAskPoint(point, ctx)) return;
     st.priority = st.active;
     let passes = 0;
-    const usedTriggers = /* @__PURE__ */ new Set();
+    const usedTriggers = new Set<CardId>();
     for (let guard = 0; guard < 16 && passes < 2; guard++) {
       if (st.gameOver != null && point !== "fatal") return;
       const seat = st.priority;
       const top = isLinkPoint(point) && st.chain.length > 0 ? st.chain[st.chain.length - 1] : null;
       const onlyNamed = seat === st.active && isPhasePoint(point);
+      void onlyNamed;
       const options = this.buildPointOptions(seat, point, ctx, onlyNamed, usedTriggers);
       if (options.length === 0) {
         passes += 1;
@@ -1872,7 +1960,7 @@ P${p} 发动【${src}】主动技：${def.label}`);
    *     事件时点照常 `flushPoints`，与 `useActive` 同一条通道
    *  ③ 不付灵能（卡面没有费用），只记"本回合用过了"
    */
-  async useTrigger(card: CardId, point: string, ctx) {
+  async useTrigger(card: CardId, point: TimingPoint, ctx: PointCtx) {
     const st = this.st;
     const p = st.cards[card].controller;
     const names = st.fusionSources(card).filter((n) => TRIGGERS[n] != null);
@@ -1922,7 +2010,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     await this.flushPoints();
   }
   /** 测试用：公开时点选项，断言"这个时点该亮哪些牌" */
-  buildPointOptionsPublic(p: PlayerId, point: string, ctx = { actor: p }, onlyNamed = false) {
+  buildPointOptionsPublic(p: PlayerId, point: TimingPoint, ctx: PointCtx = { actor: p }, onlyNamed = false) {
     return this.buildPointOptions(p, point, ctx, onlyNamed);
   }
   /**
@@ -1935,16 +2023,16 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    *    其余时点只给"卡面点名了它"的牌留机会 —— 否则【万法归流】这类卡在自动模式下
    *    永远发动不了，那才是真 bug；而自由牌（惊风刃/净化）只在发动时刻递
    */
-  shouldAskPoint(point: string, ctx) {
+  shouldAskPoint(point: TimingPoint, ctx: PointCtx) {
     const st = this.st;
     if (st.timingMode === "off") return false;
     if (st.timingMode === "manual") return true;
     if (POINT_AUTO[point]) return true;
     return this.buildPointOptions(st.active, point, ctx, true).length > 0 || this.buildPointOptions(other(st.active), point, ctx, true).length > 0;
   }
-  buildPointOptions(p: PlayerId, point: string, ctx, onlyNamed: string | null, usedTriggers = /* @__PURE__ */ new Set()) {
+  buildPointOptions(p: PlayerId, point: TimingPoint, ctx: PointCtx, onlyNamed: boolean, usedTriggers = /* @__PURE__ */ new Set<CardId>()): ResponseOption[] {
     const st = this.st;
-    const out = [];
+    const out: ResponseOption[] = [];
     const top = isLinkPoint(point) && st.chain.length > 0 ? st.chain[st.chain.length - 1] : null;
     for (const card of st.p[p].hand) {
       const tm = timingOf(st.name(card));
@@ -1990,7 +2078,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    * **不受 `emitMuted` 影响**：那个开关是给共鸣/余烬防自触发用的，
    * 而"某张牌被送去墓地了"这件事在共鸣结算途中也确实发生了，时点照开（R-71）。
    */
-  markPoint(point: string, ctx) {
+  markPoint(point: TimingPoint, ctx: PointCtx) {
     this.pointQueue.push({ point, ctx });
   }
   /**
@@ -2003,7 +2091,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    *  - `poll` / `turnStart` / `turnEnd` / `fortune`：不是时点（前三个由
    *    阶段时点负责，运势是判定过程内部的事）
    */
-  mapEventToPoint(ev: string, ctx) {
+  mapEventToPoint(ev: ResonEvent, ctx: ResonCtx) {
     switch (ev) {
       case "gain":
         this.markPoint("gain", ctx);
@@ -2059,6 +2147,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     try {
       while (st.pendingLumpDamage.length > 0) {
         const e = st.pendingLumpDamage.shift();
+        if (e == null) break;
         st.say(`【${e.label ?? "不动明王"}】一次性结算累计的 ${e.amount} 点伤害`);
         await dealDamage(st, this.io, null, { kind: "hero", player: e.victim }, e.amount, {
           kind: "status",
@@ -2067,6 +2156,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       }
       while (st.pendingNonUseBurn.length > 0) {
         const owner = st.pendingNonUseBurn.shift();
+        if (owner == null) break;
         const opp = other(owner);
         const n = st.p[opp].hand.length * 2;
         if (n > 0) {
@@ -2077,7 +2167,9 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
         }
       }
       while (st.pendingDestroyPick.length > 0) {
-        const { owner } = st.pendingDestroyPick.shift();
+        const entry = st.pendingDestroyPick.shift();
+        if (entry == null) break;
+        const { owner } = entry;
         const opp = other(owner);
         const pool = st.p[opp].field.length > 0 ? [...st.p[opp].field] : [...st.p[owner].field];
         if (pool.length === 0) {
@@ -2098,6 +2190,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       }
       while (st.pendingLuocha.length > 0) {
         const c = st.pendingLuocha.shift();
+        if (c == null) break;
         const fn = EFFECTS["罗刹念"];
         if (fn && st.cards[c].zone === "hand") {
           st.say(`
@@ -2106,6 +2199,8 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
             st,
             io: this.io,
             link: {
+              // 罗刹念不进入连锁，id 也不被该效果读取；不要消耗下一个真实连锁编号。
+              id: -1,
               caster: st.cards[c].owner,
               card: c,
               name: "罗刹念",
@@ -2120,6 +2215,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       }
       while (st.pendingForcedPlay.length > 0) {
         const e = st.pendingForcedPlay.shift();
+        if (e == null) break;
         st.say(`【邀战】P${e.actor} 立刻打出【${st.name(e.card)}】`);
         const savedActive = st.active;
         st.active = e.actor;
@@ -2143,6 +2239,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       }
       while (this.pointQueue.length > 0) {
         const e = this.pointQueue.shift();
+        if (e == null) break;
         if (st.gameOver != null && e.point !== "fatal") continue;
         await this.askAtPoint(e.point, e.ctx);
       }
@@ -2150,9 +2247,9 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       this.pointsDraining = false;
     }
   }
-  buildResponseOptions(p: PlayerId, last: ChainLink) {
+  buildResponseOptions(p: PlayerId, last: ChainLink): ResponseOption[] {
     const st = this.st;
-    const out = [];
+    const out: ResponseOption[] = [];
     for (const card of st.p[p].hand) {
       const r = canRespond(st, p, card, last);
       if (!r.ok) continue;
@@ -2190,7 +2287,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    * 入链这一刻必须开 `activated` 时点，让对手有机会插一手（【奇异飓风】这类
    * "对方发动效果时可以发动"的牌就靠它）。登记完立刻问，顺序与出牌一致。
    */
-  async announceActivation(caster: PlayerId, card: CardId) {
+  async announceActivation(caster: PlayerId, card: CardId | null) {
     this.markPoint("activated", { actor: caster, detail: { card: card ?? void 0 } });
     await this.flushPoints();
   }
@@ -2269,7 +2366,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     let negateTarget = null;
     let speed = speedOf(st, card);
     if (nm === "炎龙纵") speed = st.comboBeforePush ? 3 : 2;
-    const payload = {
+    const payload: ChainPayload = {
       chainDepth: st.chain.length + 1,
       category: st.category(card),
       jushen
@@ -2332,7 +2429,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       if (link.payload.isAttack === true) {
         await this.resolveAttack(link);
       } else if (link.payload.isResonance === true) {
-        const self = link.payload.resonSelf;
+        const self = cardIdOf(link.payload.resonSelf);
         const def = self != null ? RESONANCE[st.name(self)] : void 0;
         if (link.negateTarget != null) {
           const victim = st.chain.find((l) => l.id === link.negateTarget);
@@ -2343,15 +2440,16 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
           }
         }
         if (self != null && def) {
+          const detail = link.payload.resonDetail as ResonCtx["detail"] | undefined;
           await def.run(st, link.caster, self, {
             actor: link.caster,
-            detail: link.payload.resonDetail
+            detail
           }, this.io);
         } else {
           st.say(`⚠共鸣效果未实现（占位）`);
         }
       } else if (link.payload.isEmber === true) {
-        const self = link.payload.emberSelf;
+        const self = cardIdOf(link.payload.emberSelf);
         const def = self != null ? EMBER[st.name(self)] : void 0;
         if (link.negateTarget != null) {
           const victim = st.chain.find((l) => l.id === link.negateTarget);
@@ -2363,9 +2461,10 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
         }
         if (self != null && def) {
           st.emberCount += 1;
+          const detail = link.payload.emberDetail as ResonCtx["detail"] | undefined;
           await def.run(st, link.caster, self, {
             actor: link.caster,
-            detail: link.payload.emberDetail
+            detail
           }, this.io);
           if (st.fieldHas(link.caster, "靡毒")) {
             st.grantVuln(link.caster, 1, "余烬");
@@ -2430,7 +2529,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    * 手牌（无畏/乘风起/还施彼身/借力打力/斗转星移）走正常付费；场上牌
    * （议八辟/生死簿）不付费。取消伤害的副作用由各自的 `run` 结算。
    */
-  async tryIntercept(victim: PlayerId, amount: number, opts: Record<string, unknown> | null, attacker: PlayerId) {
+  async tryIntercept(victim: PlayerId, amount: number, opts: { kind: string; source?: CardId | null }, attacker: PlayerId | null): Promise<boolean> {
     const st = this.st;
     if (st.gameOver != null) return false;
     const pool = [];
@@ -2521,7 +2620,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    * 所以这条窗口只认「这张装备自己」的 PREVENTS 条目（`equip: true`），
    * 不把手上/场上的其它免疫牌扯进来（那是英雄挨打才有的选择）。
    */
-  async tryInterceptEquip(owner: PlayerId, card: CardId, amount: number, opts: Record<string, unknown> | null, attacker: PlayerId) {
+  async tryInterceptEquip(owner: PlayerId, card: CardId, amount: number, opts: { kind: string; source?: CardId | null }, attacker: PlayerId | null): Promise<boolean> {
     const st = this.st;
     if (st.gameOver != null || amount <= 0) return false;
     const inst = st.cards[card];
@@ -2578,7 +2677,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    * 修伤量 = 运势点数（含修正与固定值，与细风扶柳剑"点数×2"同一口径）。
    * 造成伤害 +点数；受到伤害 −点数（负号在这里加，管线里只做加法）。
    */
-  async tryFortuneDamageMod(roller: PlayerId, mode: string, _amount) {
+  async tryFortuneDamageMod(roller: PlayerId, mode: 'deal' | 'take', _amount: number): Promise<number> {
     const r = await rollFortune(this.st, this.io, roller, 1, { label: "风不定" });
     return mode === "deal" ? r.final : -r.final;
   }
@@ -2587,7 +2686,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     this.windowCovered.delete(link.id);
     const st = this.st;
     st.fire("chain", { actor: link.caster });
-    for (const q of [0, 1]) {
+    for (const q of [0, 1] as PlayerId[]) {
       if (st.p[q].river.some((c) => st.name(c) === "拨素弦")) {
         const healed = healPlayer(st, q, 2);
         st.say(`【拨素弦】连锁结算完毕，P${q} 恢复 ${healed} 点生命`);
@@ -2608,7 +2707,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     }
     const cat = st.category(card);
     if (!link.negated && cat === "equip") {
-      this.placeToField(card, link.payload.placeTo ?? link.caster);
+      this.placeToField(card, playerIdOf(link.payload.placeTo) ?? link.caster);
       if (link.payload.jushen) {
         st.cards[card].jushen = true;
         st.say(`【${st.name(card)}】聚神：装备期间保留聚神效果`);
@@ -2617,7 +2716,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     }
     if (!link.negated && cat === "status") {
       const sub = st.def(card).sub;
-      const to = sub === "减益" ? other(link.caster) : sub === "中性" ? link.payload.placeTo ?? link.caster : link.caster;
+      const to = sub === "减益" ? other(link.caster) : sub === "中性" ? playerIdOf(link.payload.placeTo) ?? link.caster : link.caster;
       this.placeToField(card, to);
       return;
     }
@@ -2643,7 +2742,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
    *  - free：不耗灵能、不扣武器耐久、不占本回合攻击次数
    *  - extra：本次攻击额外伤害
    */
-  async attack(target: Target, opts: Record<string, unknown> | null) {
+  async attack(target: Target, opts: AttackOpts | null = null) {
     const st = this.st;
     const p = opts?.attacker ?? st.active;
     const free = opts?.free === true;
@@ -2689,7 +2788,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
         }
       }
     }
-    const link = {
+    const link: ChainLink = {
       id: st.nextLinkId++,
       caster: p,
       card: w,
@@ -3012,7 +3111,6 @@ P${p} ${w != null ? `用【${st.name(w)}】` : `以【${st.p[p].hero}】本体`}
 };
 
 export {
-  Engine,
   speedOf,
   responseSpeed,
   costOf,
@@ -3021,6 +3119,5 @@ export {
   canUseActive,
   attackTargets,
   canAttackOutOfTurn,
-  upgradeNote,
   yuanmanOf,
 };

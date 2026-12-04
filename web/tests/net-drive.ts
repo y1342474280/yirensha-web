@@ -162,6 +162,8 @@ async function main(): Promise<void> {
 
   const p0 = await mk(W, H);
   const p1 = await mk(W, H);
+  /** 拖放后手牌数确实减少的次数（验证 HTML5 DnD 出牌链路） */
+  let dragPlayed = 0;
   attach(p0, 0);
   attach(p1, 1);
   await p0.goto(`${origin}/?room=DEVR`);
@@ -225,12 +227,35 @@ async function main(): Promise<void> {
   const pageStep = async (page: Page): Promise<boolean> => {
     await settle(page);
     let acted = false;
-    const cards = page.locator('.hand .card:not(.disabled)');
+    // 图像化 UI：拖手牌到我方战场直接打出（炉石式）；
+    // 拖不动时退回「点卡 → 悬浮卡图 → 打出」的备用路径。
+    const cards = page.locator('.hand .card[draggable="true"]:not(.disabled)');
     if ((await cards.count()) > 0) {
-      await cards.first().click({ timeout: 2000 }).catch(() => {});
-      await page.waitForTimeout(220);
+      const before = await page.locator('.hand .card').count();
+      const card = cards.first();
+      // 扇形手牌右半边被下一张压住：从卡片左侧露出的牌面条起拖
+      await card.dragTo(page.locator('.field.own'), { sourcePosition: { x: 16, y: 70 }, timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(500);
       await settle(page);
+      const after = await page.locator('.hand .card').count();
+      if (after < before) dragPlayed++;
       acted = true;
+    } else {
+      const anyCard = page.locator('.hand .card:not(.disabled)');
+      if ((await anyCard.count()) > 0) {
+        await anyCard.first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(160);
+        const play = page.locator('#cardpeek #peekplay');
+        if ((await play.count()) > 0 && (await play.isEnabled().catch(() => false))) {
+          await play.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(120);
+        } else {
+          await page.locator('#cardpeek #peekclose').click({ timeout: 2000 }).catch(() => {});
+        }
+        await page.waitForTimeout(140);
+        await settle(page);
+        acted = true;
+      }
     }
     const end = page.locator('#end');
     if ((await end.count()) > 0 && (await end.isEnabled())) {
@@ -347,6 +372,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`回合数 ${sess.st.turn}｜阶段 ${sess.st.phase}｜日志 ${sess.st.log.length} 行`);
+  console.log(`拖放成功出牌：${dragPlayed} 次`);
   console.log(`截图：shots/ui-desktop-p0.png / ui-desktop-p1.png / ui-mobile-p0.png / ui-mobile-log.png`);
   if (errors.length > 0) {
     console.log('控制台错误：', errors.slice(0, 12).join(' | '));

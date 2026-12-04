@@ -38,6 +38,7 @@ import { NullIO } from '../core/io';
 import { NetClient } from '../net/client';
 import { AskKind, AnswerValue } from '../net/protocol';
 import { openRulebook } from './rules';
+import { cardImgHtml } from './cardArt';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -118,6 +119,19 @@ export class UI {
    * 连锁响应 / 共鸣询问挂着时强制展开（不管这个字段是什么）。
    */
   private handOpen = true;
+  /** 左侧悬浮完整卡图（openCardDock 的常驻容器；挂在 body，render 不抹掉） */
+  private peekEl: HTMLElement | null = null;
+  /**
+   * 拖拽出牌状态（用户 2026-12-03：像炉石一样把牌甩到战场）。
+   * dragId 同时服务桌面 HTML5 DnD 与手机 Pointer 拖拽 —— drop 时只认它，
+   * 不从 e.target 反查卡牌 DOM（e.target 常常是格子/战场背景）。
+   */
+  private dragId: number | null = null;
+  /** 本次 pointer 拖拽是否已越过阈值（用于抑制松手后的 click 弹预览） */
+  private dragMoved = false;
+  private ghostEl: HTMLElement | null = null;
+  private pressStart: { x: number; y: number; pointerId: number; card: number } | null = null;
+  private suppressClickUntil = 0;
 
   constructor() {
     this.root = document.getElementById('app')!;
@@ -125,6 +139,10 @@ export class UI {
     // 点手牌区 → 手牌居中放大；点屏幕其他位置 → 手牌收进右下角小牌叠。
     // 必须绑在 document 上且只绑一次 —— render() 是全量重绘，绑在 root 上会反复叠加。
     document.addEventListener('click', (ev) => this.onGlobalHandClick(ev), true);
+    // Esc 收起悬浮卡图（弹窗各自有自己的 Esc 处理，互不干扰）
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') this.closeCardDock();
+    });
   }
 
   get st(): GameState {
@@ -404,9 +422,9 @@ export class UI {
     if (handOpen) {
       parts.push(`<div class="handwrap">
         <div class="handlabel"><span>手牌</span><b>${viewHand.length}</b>${
-          this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 点空白处收起 · 右键 / 长按看全文</i>'
+          this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 拖到战场打出 · 点卡看全文 · 右键 / 长按看大图</i>'
         }</div>
-        <div class="hand">${viewHand.map((c, i) => this.cardHtml(c, me, canAct, i, viewHand.length)).join('') || '<span class="empty">空</span>'}</div>
+        <div class="hand" style="--n:${viewHand.length}">${viewHand.map((c, i) => this.cardHtml(c, me, canAct, i, viewHand.length)).join('') || '<span class="empty">空</span>'}</div>
       </div>`);
     }
     parts.push('</div>');
@@ -439,13 +457,23 @@ export class UI {
     this.root.innerHTML = parts.join('');
 
     // 绑定事件
-    this.root.querySelectorAll<HTMLElement>('[data-play]').forEach((el) => {
-      const v = el.dataset.play;
-      if (v === '' || v === undefined) return;
-      el.onclick = () => this.onPlay(Number(v));
+    // 手牌点击：连锁响应中点可响应的牌 = 响应；否则 = 左侧悬浮完整卡图。
+    // （图像化重构：卡面文字小，靠悬浮卡图看全，出牌经由卡图下方的「打出」。）
+    this.root.querySelectorAll<HTMLElement>('.hand .card').forEach((el) => {
+      const id = Number(el.dataset.card);
+      if (!Number.isInteger(id)) return;
+      el.onclick = () => {
+        // 拖拽松手后浏览器可能补一个 click：别让它再弹预览
+        if (performance.now() < this.suppressClickUntil) return;
+        if (this.pending && el.dataset.play) this.resolveResponse(id);
+        else this.openCardDock(id, true);
+      };
     });
-    this.bindCardPeek();
-    this.fitHandText();
+    // 场上格子点击：左侧悬浮完整卡图（「发动」按钮有自己的 data-active 分支）
+    this.root.querySelectorAll<HTMLElement>('[data-fieldcard]').forEach((el) => {
+      el.onclick = () => this.openCardDock(Number(el.dataset.fieldcard), false);
+    });
+    this.bindHandDrag();
     this.root.querySelectorAll<HTMLElement>('[data-active]').forEach((el) => {
       el.onclick = (ev) => {
         ev.stopPropagation(); // 别让点击冒泡去触发"打出这张牌"
@@ -782,30 +810,35 @@ export class UI {
     return st.p[p].swiftCharge || st.p[p].energy >= 1;
   }
 
+  /**
+   * 场上单排格阵（用户 2026-12-03 二次定稿）：
+   * 整个战场两排 —— 上排对手、下排我方；每排 10 格，
+   * 正中间一道竖线分开「装备区（左 5 格）」与「状态区（右 5 格）」。
+   * 格子大小 = 卡图比例；装备/状态各从自己的区首格开始摆放，
+   * 超过 5 张时自动向后挤（不丢牌，只是越过中线）。
+   *
+   * 点击任意场上卡 → 左侧悬浮完整卡图；
+   * 场上装备的主动技仍是「发动」小按钮（data-active）。
+   */
   private fieldHtml(p: PlayerId, mine: boolean): string {
     const st = this.st;
     const fs = st.p[p].field;
-    const equip = fs.filter((c) => st.category(c) === 'equip');
-    const status = fs.filter((c) => st.category(c) === 'status');
-    const other = fs.filter((c) => st.category(c) !== 'equip' && st.category(c) !== 'status');
+    const equips = fs.filter((c) => st.category(c) === 'equip');
+    const statuses = fs.filter((c) => st.category(c) === 'status');
+    const others = fs.filter((c) => st.category(c) !== 'equip' && st.category(c) !== 'status');
 
-    const chip = (c: CardId): string => {
+    const cell = (c: CardId): string => {
       const sub = st.sub(c);
-      const cls = subClass(sub);
-      const dur = st.category(c) === 'status' ? `${st.cards[c].dur}回合` : `${Math.max(0, st.cards[c].dur)}耐`;
+      const cat = st.category(c);
+      const isStatus = cat === 'status';
+      const dur = isStatus ? `${st.cards[c].dur}回合` : `${Math.max(0, st.cards[c].dur)}耐`;
       const atk = st.cards[c].atk ? ` ${st.cards[c].atk}攻` : '';
-      /*
-       * 主动技（点卡发动）：只有自己场上、且这张牌有 ACTIVES 条目时才可点。
-       * 每回合一次，所以用过后要显示"已用"而不是直接消失 —— 否则玩家
-       * 会以为按钮坏了，看不出是"这回合用过了"。
-       * 【镂金石】融合武器：主动技来自本体 + 融合材料（多个可用时引擎会问）。
-       */
-      const def =
-        ACTIVES[st.name(c)] ??
-        (st.cards[c].fused ?? []).map((n) => ACTIVES[n]).find((d) => d != null);
+      const active = ACTIVES[st.name(c)];
+      const fusedActive = (st.cards[c].fused ?? []).map((n) => ACTIVES[n]).find((d) => d != null);
+      const def = active ?? fusedActive;
       let act = '';
       if (mine && def) {
-        const chk = canUseActive(st, p, c);
+        const chk = canUseActive(st, p, c, null);
         const used =
           st.cards[c].activeTurn === st.turn ||
           Object.values(st.cards[c].fusedActTurn ?? {}).includes(st.turn);
@@ -813,27 +846,33 @@ export class UI {
         const tip = ok ? `${def.label}（一回合一次）\n\n${st.def(c).text}` : esc(chk.why);
         act = `<span class="act ${ok ? 'on' : 'off'}" ${ok ? `data-active="${c}"` : ''} title="${tip}">${used ? '已用' : '发动'}</span>`;
       }
-      return `<div class="chip type-${st.category(c)} ${cls}" title="${esc(st.def(c).text)}">
-        <span class="n">${esc(st.name(c))}</span>
-        <span class="s">${sub}${atk} · ${dur}</span>
+      const seal = cat === 'equip' ? '装' : isStatus ? '态' : '卡';
+      return `<div class="fcell type-${cat} ${subClass(sub)}" data-fieldcard="${c}" title="${esc(st.def(c).text)}">
+        ${cardImgHtml(st.name(c), 'cimg')}
+        <span class="fseal">${seal}</span>
+        <span class="fstats">${esc(sub)}${atk} · ${dur}</span>
         ${act}
       </div>`;
     };
 
-    // 场上按装备区 / 状态区分开 —— 这是两套后端规则，不能混成一行
-    const zone = (label: string, arr: CardId[], cls: string): string => `
-      <div class="fzone ${cls}">
-        <div class="fzhead"><span>${label}</span><b>${arr.length}</b></div>
-        <div class="fzbody">${arr.length ? arr.map(chip).join('') : '<span class="fempty">空</span>'}</div>
-      </div>`;
+    // 左右两区各 5 格：装备从左往右，状态从中线往右；其他类别跟在状态后面
+    const left: string[] = equips.map(cell);
+    const right: string[] = [...statuses, ...others].map(cell);
+    while (left.length < 5) left.push('<div class="fcell emptycell"></div>');
+    while (right.length < 5) right.push('<div class="fcell emptycell"></div>');
 
-    return (
-      zone('装备区', equip, 'equip') +
-      zone('状态区', status, 'status') +
-      (other.length ? zone('其他', other, 'other') : '')
-    );
+    return `<div class="fgrid">
+      <div class="fzonegrid fzone-equip">${left.join('')}</div>
+      <div class="fdivider" role="separator" aria-label="装备区与状态区分界"><i></i></div>
+      <div class="fzonegrid fzone-status">${right.join('')}</div>
+    </div>`;
   }
 
+  /**
+   * 手牌卡（图像化重构）：整张真卡图 + 费用角标 + 状态角标。
+   * 卡图本身就是完整卡面（文字 / 数值 / 勾玉都在图里），
+   * 看不清时点卡 → 左侧悬浮完整卡图（openCardDock）。
+   */
   private cardHtml(c: CardId, p: PlayerId, canAct: boolean, idx = 0, total = 1): string {
     const st = this.st;
     const d = st.def(c);
@@ -864,61 +903,28 @@ export class UI {
       if (!IMPLEMENTED.has(d.name)) extra = (extra ? extra + ' ' : '') + 'todo';
     }
 
-    // 手牌弧形排布：中间的牌最高，两侧逐渐下沉并轻微倾斜
+    // 扇形手牌：按「距手牌中央的位次」给每张卡编号，
+    // 旋转 / 下沉 / 重叠都由 CSS 的 --i / --n 计算，hover 时抬起转正。
     const mid = (total - 1) / 2;
     const off = idx - mid;
-    const rot = total > 1 ? (off * 1.15).toFixed(2) : '0';
-    const lift = total > 1 ? (Math.abs(off) * 3).toFixed(1) : '0';
 
-    // 卡面数值（用户 2026-10-25）：武器 攻/耐、宝具 耐、状态 持续回合
-    const stats =
-      d.type === '装备' && d.sub === '武器'
-        ? `${d.atk != null ? `<span class="cstat catk" title="攻击力">攻 ${d.atk}</span>` : ''}${
-            d.dur != null ? `<span class="cstat cdur" title="耐久">耐 ${d.dur}</span>` : ''
-          }`
-        : d.type === '装备' && d.sub === '宝具'
-          ? `${d.dur != null ? `<span class="cstat cdur" title="耐久">耐 ${d.dur}</span>` : ''}`
-          : d.type === '状态' && d.dur != null
-            ? `<span class="cstat cturn" title="持续回合">${d.dur} 回合</span>`
-            : '';
-
-    return `<div class="card type-${st.category(c)} ${subClass(d.sub)} ${enabled ? '' : 'disabled'} ${extra} ${stats ? 'hasstat' : ''}" data-play="${enabled ? c : ''}" data-card="${c}"
-                 style="--rot:${rot}deg;--lift:${lift}px"
+    return `<div class="card imgcard type-${st.category(c)} ${subClass(d.sub)} ${enabled ? '' : 'disabled'} ${extra}" data-play="${enabled ? c : ''}" data-card="${c}"
+                 draggable="${enabled && !this.pending ? 'true' : 'false'}"
+                 style="--i:${idx};--off:${off.toFixed(2)}"
                  title="${esc(tip)}">
-      <div class="cname">${esc(d.name)}</div>
-      <div class="cmeta">${costTxt}<span>${esc(d.sub)} · ${d.tier} 阶</span></div>
-      <div class="ctext">${kwd(d.text)}</div>
-      ${stats}
+      ${cardImgHtml(d.name, 'cimg')}
+      ${costTxt}
     </div>`;
   }
 
-  /**
-   * 手牌正文自适应（用户 2026-10-25）：卡面高度固定，底部还要给数值角标
-   * 留一条，长描述按默认字号会溢出。这里逐级缩字号直到装下，最小 9px；
-   * 仍装不下就加 `.ctext-cut` 做底部淡出，提示可右键/长按看全文。
-   */
-  private fitHandText(): void {
-    this.root.querySelectorAll<HTMLElement>('.hand .card .ctext').forEach((el) => {
-      el.classList.remove('ctext-cut');
-      el.style.lineHeight = '';
-      for (let size = 11.5; size >= 9; size -= 0.5) {
-        el.style.fontSize = `${size}px`;
-        // 字号缩到 10px 以下时收紧行距，尽量把长描述整段装下
-        el.style.lineHeight = size <= 10 ? '1.55' : '';
-        if (el.scrollHeight <= el.clientHeight + 1) return;
-      }
-      el.classList.add('ctext-cut');
-    });
-  }
-
-  /** 右键（桌面）/ 长按（手机）查看完整卡面 */
+  /** 右键（桌面）/ 长按（手机）也走左侧悬浮卡图 —— 入口统一 */
   private bindCardPeek(): void {
     this.root.querySelectorAll<HTMLElement>('.hand .card').forEach((el) => {
       const id = Number(el.dataset.card);
       if (!Number.isInteger(id)) return;
       el.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
-        this.openCardPeek(id);
+        this.openCardDock(id, el.closest('.hand') != null);
       });
       let timer = 0;
       let sx = 0;
@@ -933,7 +939,7 @@ export class UI {
           fired = false;
           timer = window.setTimeout(() => {
             fired = true;
-            this.openCardPeek(id);
+            this.openCardDock(id, el.closest('.hand') != null);
           }, 480);
         },
         { passive: true },
@@ -970,6 +976,8 @@ export class UI {
   private onGlobalHandClick(ev: MouseEvent): void {
     if (!this.net?.view) return;
     if (this.modalOpen) return;
+    // 刚结束一次拖拽：忽略随后的 click，避免误把手牌区收起来
+    if (performance.now() < this.suppressClickUntil) return;
     if (this.st.gameOver != null) return;
     if (this.pending || this.resonPending) {
       if (!this.handOpen) this.handOpen = true;
@@ -1011,40 +1019,65 @@ export class UI {
     </div>`;
   }
 
-  /** 完整卡面（大卡预览）：长文本、关键词、数值都在这里看全 */
-  private openCardPeek(c: number): void {
+  /**
+   * 左侧悬浮完整卡图（用户 2026-12-03）。
+   *
+   * 点场上 / 手牌任意卡，屏幕左侧浮出整张真卡图 —— 手牌区小、卡图文字看不清
+   * 的弊病由此解决。面板挂在 document.body（render() 全量重绘不会抹掉它），
+   * 再点别的卡就换内容；「✕」或 Esc 收起。
+   * 从手牌打开时带「打出」按钮（可打出才亮，不可打出时写明原因）——
+   * 出牌动作从"点卡"迁移到了这里。
+   */
+  private openCardDock(c: CardId, fromHand = false): void {
     const st = this.st;
     const d = st.def(c);
     if (!d) return;
-    const atk = d.atk != null ? ` · ${d.atk} 攻` : '';
-    const dur = d.dur != null ? ` · ${d.dur} ${d.type === '装备' ? '耐久' : '回合'}` : '';
-    const el = document.createElement('div');
-    el.className = 'dkdetail';
+    if (!this.peekEl) {
+      this.peekEl = document.createElement('div');
+      this.peekEl.className = 'cardpeek';
+      document.body.appendChild(this.peekEl);
+    }
+    const el = this.peekEl;
+    const cost = fromHand ? costOf(st, this.me, c) : null;
+    const chk = fromHand ? canPlay(st, this.me, c) : null;
+    const canPlayNow =
+      fromHand &&
+      chk != null &&
+      chk.ok &&
+      st.phase === 'play' &&
+      st.gameOver == null &&
+      st.active === this.me &&
+      !this.pending &&
+      !this.resonanceBlocking &&
+      !this.busy;
     el.innerHTML = `
-      <div class="bigcard type-${st.category(c)} ${subClass(d.sub)}">
-        <div class="bgname">${esc(d.name)}${isLegendary(d.name) ? '<span class="dklegend">传说</span>' : ''}</div>
-        <div class="bgmeta"><span class="bgtype">${esc(d.type)}</span> · ${esc(d.sub)} · ${d.tier} 阶${atk}${dur}</div>
+      <div class="cphead">
+        <div class="cptitle"><b>${esc(d.name)}${isLegendary(d.name) ? '<span class="dklegend">传说</span>' : ''}</b><span>${esc(d.type)} · ${esc(d.sub)} · ${d.tier} 阶</span></div>
+        <button class="cpclose" id="peekclose" title="收起（Esc）">✕</button>
+      </div>
+      <div class="cpimg">${cardImgHtml(d.name)}</div>
+      <div class="cpops">
         ${
-          d.kw.length
-            ? `<div class="bgkw">${d.kw.map((k) => `<span class="kwchip">${esc(k)}</span>`).join('')}</div>`
+          fromHand
+            ? `<button class="btn primary" id="peekplay" ${canPlayNow ? '' : 'disabled'}>${
+                cost && cost.cost === 0 ? '免费打出' : `打出 · ${cost?.cost ?? 0} 灵能`
+              }</button>`
             : ''
         }
-        <div class="bgtext">${kwd(d.text)}</div>
-        <div class="bgops"><button class="btn" id="peekclose">关闭</button></div>
+        ${fromHand && !canPlayNow && chk ? `<span class="cpwhy">此刻不能打出：${esc(chk.why)}</span>` : ''}
       </div>`;
-    document.body.appendChild(el);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    const close = () => {
-      window.removeEventListener('keydown', onKey);
-      el.remove();
-    };
-    el.onclick = (e) => {
-      if (e.target === el) close();
-    };
-    el.querySelector<HTMLElement>('#peekclose')!.onclick = close;
-    window.addEventListener('keydown', onKey);
+    el.classList.add('open');
+    el.querySelector<HTMLElement>('#peekclose')!.onclick = () => this.closeCardDock();
+    const play = el.querySelector<HTMLElement>('#peekplay');
+    if (play)
+      play.onclick = () => {
+        this.closeCardDock();
+        void this.onPlay(c);
+      };
+  }
+
+  private closeCardDock(): void {
+    this.peekEl?.classList.remove('open');
   }
 
   /**
@@ -1295,6 +1328,7 @@ export class UI {
                   return `<div class="zcard type-${st.category(c)} ${subClass(st.sub(c))} ${lit || isFree ? 'lit' : ''} ${
                     badReason ? 'blocked' : ''
                   }">
+                    ${cardImgHtml(st.name(c), 'zthumb')}
                     <div class="zmain">
                       <div class="zn2">${esc(st.name(c))}</div>
                       <div class="zm">${esc(st.sub(c))} · ${d.tier} 阶 · ${esc(st.category(c) === 'status' ? `${st.cards[c].dur} 回合` : st.category(c) === 'equip' ? `${Math.max(0, st.cards[c].dur)} 耐久` : '法术')}</div>
@@ -1406,6 +1440,187 @@ export class UI {
     void (bar as HTMLElement).offsetWidth; // 强制重排，让动画能重放
     bar.classList.add('shake');
     window.setTimeout(() => bar.classList.remove('shake'), 420);
+  }
+
+  /* ================================================================
+   * 拖拽出牌（用户 2026-12-03：像炉石一样把牌甩到战场）
+   *
+   * 桌面：原生 HTML5 Drag & Drop（dragstart 写 dataTransfer + this.dragId，
+   *       drop 只认 dragId，不从 e.target 反查卡牌 —— 落点常常是格子空隙）。
+   * 手机：Pointer Events，按住拖过 10px 起拖，卡图幻影跟手；
+   *       松手时用 document.elementFromPoint 判断是否在我方战场。
+   * 点一下仍然是看大图（出牌也可以走大图下的「打出」按钮）。
+   * ================================================================ */
+
+  /** 卡牌当前是否可以拖出去（仅自己的出牌阶段、非响应/非 busy） */
+  private canDragCard(c: CardId): boolean {
+    if (this.pending || this.busy || this.resonanceBlocking) return false;
+    const st = this.st;
+    return (
+      st.phase === 'play' &&
+      st.gameOver == null &&
+      st.active === this.me &&
+      canPlay(st, this.me, c).ok
+    );
+  }
+
+  /** 落点是否在我方战场（装备/状态都打在自己这一侧） */
+  private inOwnField(x: number, y: number): boolean {
+    const el = document.elementFromPoint(x, y);
+    return !!el?.closest('.stage .field.own');
+  }
+
+  private clearDropHighlight(): void {
+    this.root.querySelectorAll('.field.dragover').forEach((f) => f.classList.remove('dragover'));
+  }
+
+  private bindHandDrag(): void {
+    const hand = this.root.querySelector<HTMLElement>('.hand');
+    if (!hand) return;
+
+    /* ---------- 桌面：HTML5 DnD ---------- */
+    hand.querySelectorAll<HTMLElement>('.card[draggable="true"]').forEach((el) => {
+      el.addEventListener('dragstart', (ev) => {
+        const c = Number(el.dataset.card);
+        if (!this.canDragCard(c) || !ev.dataTransfer) {
+          ev.preventDefault();
+          return;
+        }
+        this.dragId = c;
+        this.closeCardDock();
+        el.classList.add('dragging');
+        ev.dataTransfer.effectAllowed = 'move';
+        // Firefox 必须 setData 才会启动拖拽
+        ev.dataTransfer.setData('text/plain', String(c));
+        // 拖拽影像用整张卡图；浏览器默认会拿 .card 元素，这里显式指定
+        const img = el.querySelector<HTMLImageElement>('img.cimg');
+        if (img) {
+          try {
+            ev.dataTransfer.setDragImage(img, img.width / 2, 16);
+          } catch {
+            /* 某些浏览器不接受 <img> 作为 drag image，用默认即可 */
+          }
+        }
+      });
+      el.addEventListener('dragend', () => {
+        this.dragId = null;
+        el.classList.remove('dragging');
+        this.clearDropHighlight();
+      });
+    });
+
+    const stage = this.root.querySelector<HTMLElement>('.stage');
+    const ownField = this.root.querySelector<HTMLElement>('.field.own');
+    if (stage && ownField) {
+      // dragover 必须 preventDefault，否则 drop 事件不会触发
+      stage.addEventListener('dragover', (ev) => {
+        if (this.dragId == null) return;
+        const onOwn = this.inOwnField(ev.clientX, ev.clientY);
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = onOwn ? 'move' : 'none';
+        this.clearDropHighlight();
+        if (onOwn) ownField.classList.add('dragover');
+      });
+      stage.addEventListener('dragleave', (ev) => {
+        // 离开 stage（不是在子元素之间移动）才取消高亮
+        const rel = ev.relatedTarget as Node | null;
+        if (!rel || !stage.contains(rel)) this.clearDropHighlight();
+      });
+      stage.addEventListener('drop', (ev) => {
+        ev.preventDefault();
+        const c = this.dragId;
+        const onOwn = this.inOwnField(ev.clientX, ev.clientY);
+        this.dragId = null;
+        this.clearDropHighlight();
+        this.root.querySelectorAll('.hand .card.dragging').forEach((x) => x.classList.remove('dragging'));
+        if (c == null || !onOwn || !this.canDragCard(c)) return;
+        this.suppressClickUntil = performance.now() + 350;
+        void this.onPlay(c);
+      });
+    }
+
+    /* ---------- 手机 / 触屏：Pointer 拖拽 ---------- */
+    hand.querySelectorAll<HTMLElement>('.card').forEach((el) => {
+      el.addEventListener('pointerdown', (ev) => {
+        // 鼠标走原生 HTML5 拖放，Pointer 只服务触屏
+        if (ev.pointerType === 'mouse') return;
+        const c = Number(el.dataset.card);
+        if (!Number.isInteger(c) || !this.canDragCard(c)) return;
+        this.pressStart = { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId, card: c };
+        this.dragMoved = false;
+      });
+    });
+    // 挂在 hand 上用捕获阶段统一处理（render 之前都有效）
+    hand.addEventListener(
+      'pointermove',
+      (ev) => {
+        const start = this.pressStart;
+        if (!start || ev.pointerId !== start.pointerId) return;
+        const c = start.card;
+        if (!this.dragMoved) {
+          if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 10) return;
+          if (!Number.isInteger(c) || !this.canDragCard(c)) {
+            this.pressStart = null;
+            return;
+          }
+          this.dragMoved = true;
+          this.dragId = c;
+          this.closeCardDock();
+          const src = hand.querySelector<HTMLElement>(`.card[data-card="${c}"]`);
+          src?.classList.add('dragging');
+          this.ghostEl = this.makeDragGhost(c);
+          document.body.appendChild(this.ghostEl);
+          try {
+            hand.setPointerCapture(start.pointerId);
+          } catch {
+            /* 已 capture / 指针失效时忽略 */
+          }
+        }
+        ev.preventDefault();
+        this.moveDragGhost(ev.clientX, ev.clientY);
+        const onOwn = this.inOwnField(ev.clientX, ev.clientY);
+        this.clearDropHighlight();
+        this.root.querySelector('.field.own')?.classList.toggle('dragover', onOwn);
+      },
+      { passive: false },
+    );
+    const finish = (ev: PointerEvent, cancelled: boolean) => {
+      const start = this.pressStart;
+      if (!start || ev.pointerId !== start.pointerId) return;
+      this.pressStart = null;
+      if (!this.dragMoved) return; // 没拖过阈值 = 普通点按，交给 onclick
+      const c = this.dragId;
+      const onOwn = !cancelled && this.inOwnField(ev.clientX, ev.clientY);
+      this.dragId = null;
+      this.dragMoved = false;
+      this.removeDragGhost();
+      this.clearDropHighlight();
+      this.root.querySelectorAll('.hand .card.dragging').forEach((x) => x.classList.remove('dragging'));
+      this.suppressClickUntil = performance.now() + 400;
+      if (c != null && onOwn && this.canDragCard(c)) void this.onPlay(c);
+    };
+    hand.addEventListener('pointerup', (ev) => finish(ev, false));
+    hand.addEventListener('pointercancel', (ev) => finish(ev, true));
+  }
+
+  /** 拖拽时跟手的卡图幻影（手机上手指挡住原牌，幻影放在手指上方） */
+  private makeDragGhost(c: CardId): HTMLElement {
+    const d = this.st.def(c);
+    const el = document.createElement('div');
+    el.className = 'dragghost';
+    el.innerHTML = cardImgHtml(d.name, 'cimg');
+    return el;
+  }
+
+  private moveDragGhost(x: number, y: number): void {
+    if (!this.ghostEl) return;
+    this.ghostEl.style.left = `${x}px`;
+    this.ghostEl.style.top = `${y - 86}px`;
+  }
+
+  private removeDragGhost(): void {
+    this.ghostEl?.remove();
+    this.ghostEl = null;
   }
 
   private async onPlay(c: CardId): Promise<void> {

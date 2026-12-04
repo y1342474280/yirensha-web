@@ -27,6 +27,7 @@ import {
 } from '../core/deck';
 import { HEROES, heroDef, heroList, isHero } from '../core/heroes';
 import { HERO_ART } from './heroArt.gen';
+import { cardImgHtml } from './cardArt';
 
 export interface SavedDeck {
   id: string;
@@ -96,7 +97,7 @@ export function battleDeckCode(): string {
   return v.ok ? encodeDeckCode(deckSpec(d)) : '';
 }
 
-/** 对战卡组（本机热座开局用）；没有/不合法 → null（回默认牌池） */
+/** 当前设为对战的卡组；没有/不合法 → null（回默认牌池） */
 export function battleDeckSpec(): DeckSpec | null {
   const f = loadFile();
   const d = f.decks.find((x) => x.id === f.battle);
@@ -265,22 +266,60 @@ class DeckManager {
     this.refreshOrRender();
   }
 
-  /** 手机端：主卡组 ↔ 牌河移动一张 */
+  /** 手机端：主卡组 ↔ 牌河移动一张（按钮入口） */
   private moveZone(from: 'deck' | 'river', id: number): void {
+    this.moveCard(from, from === 'deck' ? 'river' : 'deck', id);
+  }
+
+  /**
+   * 牌堆 / 牌河之间移动，以及牌河内部排序。
+   *
+   * 跨区移动不重新做同名上限校验：卡本来就在卡组里，总数没变；
+   * 只需检查目标区容量。fromIndex/toIndex 用于牌河的精确插入位置。
+   */
+  private moveCard(
+    from: 'deck' | 'river',
+    to: 'deck' | 'river',
+    id: number,
+    fromIndex = -1,
+    toIndex = -1,
+  ): boolean {
     const src = from === 'deck' ? this.draftDeck : this.draftRiver;
-    const dst = from === 'deck' ? this.draftRiver : this.draftDeck;
-    const i = src.indexOf(id);
-    if (i < 0) return;
-    const max = from === 'deck' ? RIVER_SIZE : DECK_SIZE;
-    if (dst.length >= max) {
-      this.setStatus(`⚠ ${from === 'deck' ? '牌河' : '主卡组'}已满 ${max} 张`);
-      return;
+    const dst = to === 'deck' ? this.draftDeck : this.draftRiver;
+    let oldIndex = fromIndex >= 0 && src[fromIndex] === id ? fromIndex : src.indexOf(id);
+    if (oldIndex < 0) return false;
+
+    if (from === to) {
+      if (from !== 'river') return false;
+      // toIndex 是「插入点」：0 = 第一张之前，src.length = 最后一张之后
+      let insert = toIndex < 0 ? src.length : Math.max(0, Math.min(toIndex, src.length));
+      if (oldIndex < insert) insert--;
+      if (insert === oldIndex) return false;
+      const [card] = src.splice(oldIndex, 1);
+      src.splice(Math.max(0, Math.min(insert, src.length)), 0, card);
+      this.flush();
+      this.setStatus(`牌河顺序已调整`);
+      this.refreshOrRender();
+      return true;
     }
-    src.splice(i, 1);
-    dst.push(id);
+
+    const max = to === 'deck' ? DECK_SIZE : RIVER_SIZE;
+    if (dst.length >= max) {
+      this.setStatus(`⚠ ${to === 'deck' ? '主卡组' : '牌河'}已满 ${max} 张，请先移出一张`);
+      return false;
+    }
+    src.splice(oldIndex, 1);
+    if (to === 'river') {
+      const at = toIndex < 0 ? dst.length : Math.max(0, Math.min(toIndex, dst.length));
+      dst.splice(at, 0, id);
+    } else {
+      // 牌堆无序：追加即可，界面会按 defId 合并显示
+      dst.push(id);
+    }
     this.flush();
-    this.setStatus(`${defOfId(id)?.name ?? ''} → ${from === 'deck' ? '牌河' : '主卡组'}`);
+    this.setStatus(`${defOfId(id)?.name ?? ''} → ${to === 'deck' ? '牌堆' : '牌河'}`);
     this.refreshOrRender();
+    return true;
   }
 
   // ---------------------------------------------------------- 局部刷新
@@ -389,11 +428,27 @@ class DeckManager {
     }
   }
 
-  /** 卡池每张卡的「入牌堆/入牌河」按钮：同名上限、牌堆满没满都会变 */
+  /** 卡池每张卡的可用性与已带张数：同名上限、牌堆满没满都会变 */
   private refreshPoolButtons(): void {
-    this.root.querySelectorAll<HTMLButtonElement>('.dklist [data-add]').forEach((btn) => {
-      const zone = btn.dataset.add as 'deck' | 'river';
-      const chk = checkAdd(this.draft, Number(btn.dataset.id), zone);
+    this.root.querySelectorAll<HTMLElement>('.dklist [data-add]').forEach((el) => {
+      const zone = el.dataset.add as 'deck' | 'river';
+      const id = Number(el.dataset.id);
+      const chk = checkAdd(this.draft, id, zone);
+      if (el.classList.contains('poolcard')) {
+        el.classList.toggle('is-full', !chk.ok);
+        el.setAttribute('aria-disabled', String(!chk.ok));
+        el.title = chk.ok ? `${CARDS[id]?.name ?? ''} · 单击加入牌堆；拖到牌河也可加入` : chk.why;
+        const n =
+          this.draftDeck.filter((x) => x === id).length +
+          this.draftRiver.filter((x) => x === id).length;
+        const badge = el.querySelector<HTMLElement>('.dkpoolcount');
+        if (badge) {
+          badge.textContent = n ? `×${n}` : '';
+          badge.classList.toggle('on', n > 0);
+        }
+        return;
+      }
+      const btn = el as HTMLButtonElement;
       btn.disabled = !chk.ok;
       if (chk.ok) btn.removeAttribute('title');
       else btn.title = chk.why;
@@ -439,10 +494,11 @@ class DeckManager {
         list.scrollTop = top;
       }
     } else {
-      const star = this.root.querySelector<HTMLElement>(`.dklist [data-detail="${id}"] .dkfav`);
-      if (star) {
-        star.textContent = fav ? '★' : '☆';
-        star.classList.toggle('off', !fav);
+      const card = this.root.querySelector<HTMLElement>(`.dklist [data-detail="${id}"]`);
+      const star = card?.querySelector<HTMLElement>('.dkpoolfav');
+      if (card) {
+        if (fav && !star) card.insertAdjacentHTML('beforeend', '<span class="dkpoolfav">★</span>');
+        if (!fav) star?.remove();
       }
     }
     this.refresh();
@@ -497,7 +553,7 @@ class DeckManager {
     this.flush();
     this.file.battle = this.curId;
     saveFile(this.file);
-    this.setStatus('★ 已设为对战卡组，联机/热座对局将加载它');
+    this.setStatus('★ 已设为对战卡组，联机对局将加载它');
     this.refreshBattleBtn();
     this.refreshSelect();
   }
@@ -561,46 +617,61 @@ class DeckManager {
 
   // ---------------------------------------------------------- 渲染
 
-  /** 卡池行：符合筛选的全部卡（效果文本直接展开两行，点击行看大图详情） */
+  /**
+   * 卡池（图鉴）：纯卡图棋盘格。
+   *
+   * 2026-12-03 用户要求：右侧不再堆文字/按钮，每张就是完整卡图的小图，
+   * 单击直接加入牌堆；点右上角「详情」或右键/长按看全文（左栏也会同步大图）。
+   */
   private poolHtml(): string {
+    return this.filteredPool().map((id) => this.poolCardHtml(id)).join('');
+  }
+
+  /** 当前搜索 / 筛选条件下可见的 defId（桌面与手机共用） */
+  private filteredPool(): number[] {
     const f = this.filters;
     const q = f.q.trim();
-    return CARDS.map((c, id) => {
-      if (f.favOnly && !this.favs.has(id)) return '';
-      if (f.cat && c.type !== f.cat) return '';
-      if (f.sub && c.sub !== f.sub) return '';
-      if (f.tier && String(c.tier) !== f.tier) return '';
+    const out: number[] = [];
+    CARDS.forEach((c, id) => {
+      if (f.favOnly && !this.favs.has(id)) return;
+      if (f.cat && c.type !== f.cat) return;
+      if (f.sub && c.sub !== f.sub) return;
+      if (f.tier && String(c.tier) !== f.tier) return;
       if (f.kws.size > 0) {
         const hit = [...f.kws].some((k) => c.kw.includes(k) || c.text.includes(k));
-        if (!hit) return '';
+        if (!hit) return;
       }
-      if (q && !c.name.includes(q) && !c.text.includes(q)) return '';
-      const dk = checkAdd(this.draft, id, 'deck');
-      const rk = checkAdd(this.draft, id, 'river');
-      const legend = isLegendary(c.name) ? '<span class="dklegend">传说</span>' : '';
-      const fav = this.favs.has(id);
-      return `<div class="dkcard ${typeCls(c.type)} sub-${subCls(c.sub)}" data-detail="${id}" title="点击放大查看详情">
-        <div class="dkcmain">
-          <div class="dkcname">${esc(c.name)}${legend}<span class="dkfav ${fav ? '' : 'off'}" title="收藏">${fav ? '★' : '☆'}</span></div>
-          <div class="dkcmeta"><span class="dkctype">${esc(c.type)}</span> · ${esc(c.sub)} · ${c.tier} 阶${
-            c.kw.length ? ` · ${esc(c.kw.join('、'))}` : ''
-          }</div>
-          <div class="dkctext">${kwd(c.text)}</div>
-        </div>
-        <button class="dkbtn" data-add="deck" data-id="${id}" ${dk.ok ? '' : `disabled title="${esc(dk.why)}"`}>入牌堆</button>
-        <button class="dkbtn" data-add="river" data-id="${id}" ${rk.ok ? '' : `disabled title="${esc(rk.why)}"`}>入牌河</button>
-      </div>`;
-    }).join('');
+      if (q && !c.name.includes(q) && !c.text.includes(q)) return;
+      out.push(id);
+    });
+    return out;
+  }
+
+  private poolCardHtml(id: number): string {
+    const c = CARDS[id];
+    const dk = checkAdd(this.draft, id, 'deck');
+    const fav = this.favs.has(id);
+    return `<div class="dkcard imgcard poolcard ${typeCls(c.type)} sub-${subCls(c.sub)} ${dk.ok ? '' : 'is-full'}"
+        data-detail="${id}" data-pool="${id}" data-add="deck" data-id="${id}"
+        role="button" tabindex="0" draggable="true"
+        title="${esc(c.name)} · ${dk.ok ? '单击加入牌堆；拖到牌河也可加入' : esc(dk.why)}">
+      ${cardImgHtml(c.name, 'cimg')}
+      <button class="dkpoolinfo" data-pool-detail="${id}" title="查看完整卡牌信息" aria-label="查看 ${esc(c.name)} 详情">i</button>
+      <span class="dkpooladd" aria-hidden="true">＋</span>
+      <span class="dkpoolcount ${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length ? 'on' : ''}">${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length ? `×${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length}` : ''}</span>
+      ${fav ? '<span class="dkpoolfav">★</span>' : ''}
+    </div>`;
   }
 
   private riverHtml(): string {
-    if (this.draftRiver.length === 0) return '<div class="dkempty">（空 · 点左侧「入牌河」加牌，共 5 张）</div>';
+    if (this.draftRiver.length === 0) return '<div class="dkempty" data-zone-empty="river">（空 · 从右侧图鉴拖卡到这里，或点 i 后在左栏「入牌河」，共 5 张）</div>';
     return this.draftRiver
       .map((id, i) => {
         const def = defOfId(id)!;
-        return `<div class="dkrow ${typeCls(def.type)}" data-detail="${id}" title="点击放大查看详情">
+        return `<div class="dkrow zonecard ${typeCls(def.type)}" data-detail="${id}" data-zone="river" data-index="${i}" data-id="${id}" draggable="true" title="拖动调整牌河顺序 / 拖到牌堆；点击查看详情">
+          <span class="dkdraghandle" aria-hidden="true">⠿</span>
           <span class="dkidx">${i + 1}</span>
-          ${sealHtml(def.type)}
+          ${cardImgHtml(def.name, 'dkthumb')}
           <div class="dkcmain" style="flex:1;min-width:0">
             <div class="dkrname">${esc(def.name)}${this.favs.has(id) ? '<span class="dkfav">★</span>' : ''}</div>
             <div class="dkctext">${kwd(def.text)}</div>
@@ -616,15 +687,16 @@ class DeckManager {
   }
 
   private deckHtml(): string {
-    if (this.draftDeck.length === 0) return '<div class="dkempty">（空 · 点左侧「入牌堆」加牌，共 30 张）</div>';
+    if (this.draftDeck.length === 0) return '<div class="dkempty" data-zone-empty="deck">（空 · 单击右侧图鉴即可加入牌堆，也可拖入牌河，共 30 张）</div>';
     const counts = new Map<number, number>();
     for (const id of this.draftDeck) counts.set(id, (counts.get(id) ?? 0) + 1);
     return [...counts.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([id, n]) => {
         const def = defOfId(id)!;
-        return `<div class="dkrow ${typeCls(def.type)}" data-detail="${id}" title="点击放大查看详情">
-          ${sealHtml(def.type)}
+        return `<div class="dkrow zonecard ${typeCls(def.type)}" data-detail="${id}" data-zone="deck" data-id="${id}" draggable="true" title="拖到牌河；点击查看详情">
+          <span class="dkdraghandle" aria-hidden="true">⠿</span>
+          ${cardImgHtml(def.name, 'dkthumb')}
           <div class="dkcmain" style="flex:1;min-width:0">
             <div class="dkrname">${esc(def.name)}${
               isLegendary(def.name) ? '<span class="dklegend">传说</span>' : ''
@@ -667,6 +739,7 @@ class DeckManager {
       ${heroBlock}
       <div class="dkpreviewcard ${typeCls(selected.type)} sub-${subCls(selected.sub)}">
         <div class="dkprevieweyebrow">卡牌札记 <span>${selected.tier} 阶</span></div>
+        ${cardImgHtml(selected.name, 'dkpvimg')}
         <h3>${esc(selected.name)}${isLegendary(selected.name) ? '<span class="dklegend">传说</span>' : ''}</h3>
         <div class="dkpreviewmeta"><b>${esc(selected.type)}</b> · ${esc(selected.sub)}${atk}${dur}</div>
         ${selected.kw.length ? `<div class="bgkw">${selected.kw.map((k) => `<span class="kwchip">${esc(k)}</span>`).join('')}</div>` : ''}
@@ -880,7 +953,7 @@ class DeckManager {
               <span class="dkmscount ${this.draftRiver.length === RIVER_SIZE ? 'ok' : ''}">${
                 this.draftRiver.length
               }/${RIVER_SIZE}</span>
-              <span class="dkmshint">顺序即对局中的摆放顺序</span>
+              <span class="dkmshint">拖动左侧 ⠿ 可排序 / 与主卡组互移</span>
             </div>
             <div class="dkmsectionbody">${
               this.mobileRiverRowsHtml() || '<div class="dkempty">（空 · 点底部「添加卡牌」加牌）</div>'
@@ -957,42 +1030,9 @@ class DeckManager {
     if (body) body.scrollTop = scroll;
   }
 
-  /**
-   * 手机端选卡行：窄屏放不下桌面卡池的「入牌堆 / 入牌河」双按钮排版
-   * （会互相压住），改成左侧信息 + 右侧竖排两个小按钮。
-   */
+  /** 手机端选卡：与桌面共用同一种纯卡图格子 */
   private mobilePoolHtml(): string {
-    const f = this.filters;
-    const q = f.q.trim();
-    return CARDS.map((c, id) => {
-      if (f.favOnly && !this.favs.has(id)) return '';
-      if (f.cat && c.type !== f.cat) return '';
-      if (f.sub && c.sub !== f.sub) return '';
-      if (f.tier && String(c.tier) !== f.tier) return '';
-      if (f.kws.size > 0) {
-        const hit = [...f.kws].some((k) => c.kw.includes(k) || c.text.includes(k));
-        if (!hit) return '';
-      }
-      if (q && !c.name.includes(q) && !c.text.includes(q)) return '';
-      const dk = checkAdd(this.draft, id, 'deck');
-      const rk = checkAdd(this.draft, id, 'river');
-      const legend = isLegendary(c.name) ? '<span class="dklegend">传说</span>' : '';
-      const fav = this.favs.has(id);
-      return `<div class="dkmpick ${typeCls(c.type)} sub-${subCls(c.sub)}" data-detail="${id}">
-        ${sealHtml(c.type)}
-        <div class="dkmpickmain">
-          <div class="dkmpickhead">
-            <span class="dkmpickname">${esc(c.name)}</span>${legend}<span class="dkfav ${fav ? '' : 'off'}">${fav ? '★' : '☆'}</span>
-            <span class="dkmpickmeta">${esc(c.type)} · ${esc(c.sub)} · ${c.tier} 阶</span>
-          </div>
-          <div class="dkmpicktext">${kwd(c.text)}</div>
-        </div>
-        <div class="dkmpickops">
-          <button class="dkbtn sm" data-add="deck" data-id="${id}" ${dk.ok ? '' : `disabled title="${esc(dk.why)}"`}>＋牌堆</button>
-          <button class="dkbtn sm" data-add="river" data-id="${id}" ${rk.ok ? '' : `disabled title="${esc(rk.why)}"`}>＋牌河</button>
-        </div>
-      </div>`;
-    }).join('');
+    return this.filteredPool().map((id) => this.poolCardHtml(id)).join('');
   }
 
   /** 手机端「添加卡牌」：整屏卡池，加完点「完成」回编辑器 */
@@ -1066,9 +1106,10 @@ class DeckManager {
             index === this.draftRiver.length - 1 ? 'disabled' : ''
           } title="下移">↓</button>`
         : '';
-    return `<div class="dkmrow ${typeCls(def.type)}" data-detail="${id}" title="点击放大查看详情">
+    return `<div class="dkmrow zonecard ${typeCls(def.type)}" data-detail="${id}" data-zone="${zone}" data-id="${id}" ${zone === 'river' ? `data-index="${index}"` : ''} draggable="true" title="拖动可在主卡组 / 牌河之间移动；点击查看详情">
+      <span class="dkdraghandle" aria-hidden="true">⠿</span>
       ${order}
-      ${sealHtml(def.type)}
+      ${cardImgHtml(def.name, 'dkthumb')}
       <div class="dkmrowmain">
         <div class="dkmrowtitle">
           <span class="dkmrowname">${esc(def.name)}</span>${legend}
@@ -1281,10 +1322,10 @@ class DeckManager {
             <div class="dkname">
               <input id="dkname" value="${esc(this.draftName)}" maxlength="20" />
             </div>
-            <h4>牌河（有序 · ${RIVER_SIZE} 张）<span class="dkhint">顺序即对局中的摆放顺序</span></h4>
-            <div class="dkriver">${this.riverHtml()}</div>
-            <h4>牌堆（无序 · ${DECK_SIZE} 张）</h4>
-            <div class="dkdecklist">${this.deckHtml()}</div>
+            <h4>牌河（有序 · ${RIVER_SIZE} 张）<span class="dkhint">可拖动排序 · 与牌堆互拖</span></h4>
+            <div class="dkriver" data-zone="river">${this.riverHtml()}</div>
+            <h4>牌堆（无序 · ${DECK_SIZE} 张）<span class="dkhint">单击右侧卡图加入 · 可拖到牌河</span></h4>
+            <div class="dkdecklist" data-zone="deck">${this.deckHtml()}</div>
             <div class="dkio ${this.ioOpen ? '' : 'collapsed'}">
               <button class="dkbtn iotoggle" id="dkiotoggle" aria-expanded="${
                 this.ioOpen
@@ -1525,18 +1566,272 @@ class DeckManager {
 
   private bindPool(): void {
     this.root.querySelectorAll<HTMLElement>('.dklist [data-add]').forEach((el) => {
+      // 整个图鉴格就是「单击入牌堆」；详情按钮自己处理，不冒泡到这里
       el.onclick = (ev) => {
-        ev.stopPropagation(); // 行点击 = 开详情，别误触
-        this.add(el.dataset.add as 'deck' | 'river', Number(el.dataset.id));
+        ev.stopPropagation();
+        if (this.suppressPoolClick) return;
+        const id = Number(el.dataset.id);
+        const zone = el.dataset.add as 'deck' | 'river';
+        // 桌面：单击入堆的同时把这张卡送到左侧「卡牌札记」大图
+        if (!this.narrow && this.mobileView === 'edit') this.previewCardId = id;
+        this.add(zone, id);
+      };
+      el.onkeydown = (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          this.add('deck', Number(el.dataset.id));
+        }
+      };
+      el.oncontextmenu = (ev) => {
+        ev.preventDefault();
+        this.showPoolDetail(Number(el.dataset.id));
+      };
+    });
+    this.root.querySelectorAll<HTMLElement>('.dklist [data-pool-detail]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.showPoolDetail(Number(btn.dataset.poolDetail));
       };
     });
     this.root.querySelectorAll<HTMLElement>('.dklist [data-detail]').forEach((el) => {
-      el.onclick = () => {
-        const id = Number(el.dataset.detail);
-        if (!this.narrow && this.mobileView === 'edit') this.selectPreviewCard(id);
-        else this.openCardDetail(id);
+      // 不再给整格绑「点开大图」：单击的语义已改为加入牌堆。
+      // 桌面左键看全文走右上角 i；手机同理。
+      el.ondragstart = (ev) => {
+        const id = Number(el.dataset.pool);
+        if (!Number.isInteger(id)) return;
+        this.drag = { from: 'pool', id };
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = 'copy';
+          ev.dataTransfer.setData('text/plain', `pool:${id}`);
+          const img = el.querySelector('img');
+          if (img) {
+            try { ev.dataTransfer.setDragImage(img, 30, 42); } catch { /* 某些 WebView 不支持 */ }
+          }
+        }
+        el.classList.add('dragging');
+      };
+      el.ondragend = () => {
+        el.classList.remove('dragging');
+        this.drag = null;
+        this.clearDropMarks();
       };
     });
+    this.bindPoolLongPress();
+  }
+
+  private showPoolDetail(id: number): void {
+    if (!this.narrow && this.mobileView === 'edit') this.selectPreviewCard(id);
+    else this.openCardDetail(id);
+  }
+
+  /** 图鉴长按 = 详情（与对局手牌一致；桌面右键也已在上面处理） */
+  private poolPress: { id: number; x: number; y: number; timer: number } | null = null;
+  private suppressPoolClick = false;
+
+  private bindPoolLongPress(): void {
+    this.root.querySelectorAll<HTMLElement>('.dklist [data-pool]').forEach((el) => {
+      el.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse' || (ev.target as HTMLElement).closest('[data-pool-detail]')) return;
+        const id = Number(el.dataset.pool);
+        this.poolPress = {
+          id, x: ev.clientX, y: ev.clientY,
+          timer: window.setTimeout(() => {
+            this.suppressPoolClick = true;
+            this.showPoolDetail(id);
+            if (navigator.vibrate) navigator.vibrate(12);
+            window.setTimeout(() => (this.suppressPoolClick = false), 500);
+          }, 520),
+        };
+      });
+      const cancel = () => {
+        if (this.poolPress) window.clearTimeout(this.poolPress.timer);
+        this.poolPress = null;
+      };
+      el.addEventListener('pointermove', (ev) => {
+        if (this.poolPress && Math.hypot(ev.clientX - this.poolPress.x, ev.clientY - this.poolPress.y) > 12) cancel();
+      });
+      el.addEventListener('pointerup', cancel);
+      el.addEventListener('pointercancel', cancel);
+      el.addEventListener('pointerleave', cancel);
+    });
+  }
+
+  // ---------------------------------------------------------- 构筑区拖拽
+
+  private drag: { from: 'pool' | 'deck' | 'river'; id: number; index?: number } | null = null;
+  private touchDrag: {
+    from: 'pool' | 'deck' | 'river'; id: number; index?: number;
+    x: number; y: number; ghost: HTMLElement; moved: boolean;
+  } | null = null;
+
+  private clearDropMarks(): void {
+    this.root.querySelectorAll('.drop-over, .drop-before, .drop-after').forEach((el) => {
+      el.classList.remove('drop-over', 'drop-before', 'drop-after');
+    });
+  }
+
+  private zoneFromElement(target: EventTarget | null): 'deck' | 'river' | null {
+    const el = target instanceof Element ? target.closest<HTMLElement>('.dkriver, .dkdecklist, .dkmsectionbody') : null;
+    if (!el) return null;
+    if (el.classList.contains('dkriver')) return 'river';
+    if (el.classList.contains('dkdecklist')) return 'deck';
+    // 手机端两个 .dkmsectionbody：根据它属于哪个分区判断
+    const section = el.closest('.dkmsection');
+    if (!section) return null;
+    const head = section.querySelector('.dkmsectionhead');
+    return head?.id === 'dkmfold' || head?.textContent?.includes('主卡组') ? 'deck' : 'river';
+  }
+
+  private bindZoneDrag(): void {
+    this.root.querySelectorAll<HTMLElement>('.dkrow.zonecard, .dkmrow[data-detail]').forEach((row) => {
+      const zone = (row.dataset.zone ?? (row.closest('.dkriver') ? 'river' : 'deck')) as 'deck' | 'river';
+      const id = Number(row.dataset.id ?? row.dataset.detail);
+      const index = row.dataset.index != null ? Number(row.dataset.index) : undefined;
+      row.draggable = true;
+      row.ondragstart = (ev) => {
+        this.drag = { from: zone, id, index };
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = 'move';
+          ev.dataTransfer.setData('text/plain', `${zone}:${id}`);
+        }
+        row.classList.add('dragging');
+      };
+      row.ondragend = () => {
+        row.classList.remove('dragging');
+        this.drag = null;
+        this.clearDropMarks();
+      };
+      row.ondragover = (ev) => {
+        if (!this.drag || this.drag.from === 'pool') return;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+        this.clearDropMarks();
+        row.classList.add('drop-over');
+      };
+      row.ondrop = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const d = this.drag;
+        this.clearDropMarks();
+        if (!d) return;
+        const rect = row.getBoundingClientRect();
+        const insertAfter = ev.clientY > rect.top + rect.height / 2;
+        const toIndex = (index ?? 0) + (insertAfter ? 1 : 0);
+        this.handleDrop(d, zone, toIndex);
+      };
+    });
+
+    this.root.querySelectorAll<HTMLElement>('.dkriver, .dkdecklist').forEach((box) => {
+      const zone = box.classList.contains('dkriver') ? 'river' : 'deck';
+      box.ondragover = (ev) => {
+        if (!this.drag) return;
+        ev.preventDefault();
+        box.classList.add('drop-over');
+      };
+      box.ondragleave = (ev) => {
+        if (!box.contains(ev.relatedTarget as Node | null)) box.classList.remove('drop-over');
+      };
+      box.ondrop = (ev) => {
+        ev.preventDefault();
+        const d = this.drag;
+        this.clearDropMarks();
+        if (d) this.handleDrop(d, zone, zone === 'river' ? this.draftRiver.length : -1);
+      };
+    });
+
+    // 触摸拖拽：从左侧拖柄起拖，避免和列表上下滚动冲突
+    this.root.querySelectorAll<HTMLElement>('.dkrow.zonecard, .dkmrow[data-detail]').forEach((row) => {
+      if (row.dataset.touchDragBound) return;
+      row.dataset.touchDragBound = '1';
+      row.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse') return;
+        // 触屏只从左侧拖柄起拖：按在行的其他位置仍可上下滚动列表 / 点看详情
+        if (!(ev.target instanceof Element) || !ev.target.closest('.dkdraghandle')) return;
+        ev.preventDefault();
+        const zone = (row.dataset.zone ?? (row.closest('.dkriver') ? 'river' : 'deck')) as 'deck' | 'river';
+        const id = Number(row.dataset.id ?? row.dataset.detail);
+        const index = row.dataset.index != null ? Number(row.dataset.index) : undefined;
+        const startX = ev.clientX, startY = ev.clientY;
+        let started = false;
+        const move = (e: PointerEvent) => {
+          if (!started && Math.hypot(e.clientX - startX, e.clientY - startY) < 12) return;
+          if (!started) {
+            started = true;
+            const ghost = row.cloneNode(true) as HTMLElement;
+            ghost.classList.add('dktouchghost');
+            ghost.style.width = `${Math.min(row.getBoundingClientRect().width, 360)}px`;
+            document.body.appendChild(ghost);
+            this.touchDrag = { from: zone, id, index, x: e.clientX, y: e.clientY, ghost, moved: true };
+            row.classList.add('dragging');
+          }
+          if (!this.touchDrag) return;
+          this.touchDrag.x = e.clientX; this.touchDrag.y = e.clientY;
+          this.positionTouchGhost(e);
+          const zoneEl = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.dkriver, .dkdecklist, .dkmsectionbody');
+          this.clearDropMarks();
+          if (zoneEl) zoneEl.classList.add('drop-over');
+          e.preventDefault();
+        };
+        const up = (e: PointerEvent) => {
+          row.removeEventListener('pointermove', move);
+          row.removeEventListener('pointerup', up);
+          row.removeEventListener('pointercancel', up);
+          if (started && this.touchDrag) {
+            const target = this.zoneFromElement(document.elementFromPoint(e.clientX, e.clientY));
+            const drag = this.touchDrag;
+            drag.ghost.remove();
+            row.classList.remove('dragging');
+            this.touchDrag = null;
+            this.clearDropMarks();
+            this.suppressRowClickUntil = performance.now() + 500;
+            if (target) this.handleDrop(drag, target, target === 'river' ? this.draftRiver.length : -1);
+          }
+        };
+        row.addEventListener('pointermove', move, { passive: false });
+        row.addEventListener('pointerup', up);
+        row.addEventListener('pointercancel', up);
+      });
+    });
+  }
+
+  private positionTouchGhost(e: PointerEvent): void {
+    if (!this.touchDrag) return;
+    const g = this.touchDrag.ghost;
+    g.style.left = `${e.clientX + 14}px`;
+    g.style.top = `${e.clientY - 34}px`;
+  }
+
+  private handleDrop(
+    d: { from: 'pool' | 'deck' | 'river'; id: number; index?: number },
+    to: 'deck' | 'river',
+    toIndex = -1,
+  ): void {
+    if (d.from === 'pool') {
+      const chk = checkAdd(this.draft, d.id, to);
+      if (!chk.ok) {
+        this.setStatus(`⚠ ${chk.why}`);
+        return;
+      }
+      this.suppressPoolClick = true;
+      window.setTimeout(() => (this.suppressPoolClick = false), 350);
+      if (to === 'river' && toIndex >= 0 && toIndex <= this.draftRiver.length) {
+        this.draftRiver.splice(toIndex, 0, d.id);
+        this.flush();
+        this.setStatus(`${defOfId(d.id)?.name ?? ''} → 牌河`);
+        this.refreshOrRender(d.id);
+      } else {
+        this.add(to, d.id);
+      }
+      return;
+    }
+    const moved = this.moveCard(d.from, to, d.id, d.index ?? -1, toIndex);
+    if (moved) {
+      this.suppressRowClickUntil = performance.now() + 400;
+      window.setTimeout(() => {
+        this.suppressRowClickUntil = 0;
+      }, 450);
+    }
   }
 
   /** 右侧牌河/牌堆里的行操作（上移下移移除 + 点行看详情） */
@@ -1569,12 +1864,18 @@ class DeckManager {
       .querySelectorAll<HTMLElement>('.dkriver [data-detail], .dkdecklist [data-detail], .dkmrow[data-detail]')
       .forEach((el) => {
         el.onclick = () => {
+          if (performance.now() < this.suppressRowClickUntil) return;
           const id = Number(el.dataset.detail);
           if (!this.narrow && this.mobileView === 'edit') this.selectPreviewCard(id);
           else this.openCardDetail(id);
         };
       });
+    // 行在局部刷新后是新节点，拖拽也要重新绑
+    this.bindZoneDrag();
   }
+
+  /** 拖拽结束后的合成 click 不应再打开详情 */
+  private suppressRowClickUntil = 0;
 
   /**
    * 卡牌详情弹窗：放大查看完整效果 + 收藏 + 快捷加入。
@@ -1591,32 +1892,35 @@ class DeckManager {
     const el = document.createElement('div');
     el.className = 'dkdetail';
     el.innerHTML = `
-      <div class="bigcard ${typeCls(def.type)} sub-${subCls(def.sub)}">
-        <div class="bgname">${esc(def.name)}${
-          isLegendary(def.name) ? '<span class="dklegend">传说</span>' : ''
-        }<span class="dkfav ${fav ? '' : 'off'}">${fav ? '★' : '☆'}</span></div>
-        <div class="bgmeta"><span class="bgtype">${esc(def.type)}</span> · ${esc(def.sub)} · ${def.tier} 阶${atk}${dur}</div>
-        ${
-          def.kw.length
-            ? `<div class="bgkw">${def.kw.map((k) => `<span class="kwchip">${esc(k)}</span>`).join('')}</div>`
-            : ''
-        }
-        <div class="bgtext">${kwd(def.text)}</div>
-        ${
-          // 加不了时把原因写在按钮上方（手机点不到 disabled 的 tooltip）
-          !dk.ok || !rk.ok
-            ? `<div class="bgwhy">⚠ ${esc(!dk.ok ? dk.why : rk.why)}</div>`
-            : ''
-        }
-        <div class="bgops">
-          <button class="btn" id="bgfav">${fav ? '★ 已收藏' : '☆ 收藏'}</button>
-          <button class="btn primary" id="bgdeck" ${
-            dk.ok ? '' : `disabled title="${esc(dk.why)}"`
-          }>入牌堆</button>
-          <button class="btn" id="bgriver" ${
-            rk.ok ? '' : `disabled title="${esc(rk.why)}"`
-          }>入牌河</button>
-          <button class="btn" id="bgclose">关闭</button>
+      <div class="bigcard cimgmode ${typeCls(def.type)} sub-${subCls(def.sub)}">
+        <div class="bcimg">${cardImgHtml(def.name)}</div>
+        <div class="bcbody">
+          <div class="bgname">${esc(def.name)}${
+            isLegendary(def.name) ? '<span class="dklegend">传说</span>' : ''
+          }<span class="dkfav ${fav ? '' : 'off'}">${fav ? '★' : '☆'}</span></div>
+          <div class="bgmeta"><span class="bgtype">${esc(def.type)}</span> · ${esc(def.sub)} · ${def.tier} 阶${atk}${dur}</div>
+          ${
+            def.kw.length
+              ? `<div class="bgkw">${def.kw.map((k) => `<span class="kwchip">${esc(k)}</span>`).join('')}</div>`
+              : ''
+          }
+          <div class="bgtext">${kwd(def.text)}</div>
+          ${
+            // 加不了时把原因写在按钮上方（手机点不到 disabled 的 tooltip）
+            !dk.ok || !rk.ok
+              ? `<div class="bgwhy">⚠ ${esc(!dk.ok ? dk.why : rk.why)}</div>`
+              : ''
+          }
+          <div class="bgops">
+            <button class="btn" id="bgfav">${fav ? '★ 已收藏' : '☆ 收藏'}</button>
+            <button class="btn primary" id="bgdeck" ${
+              dk.ok ? '' : `disabled title="${esc(dk.why)}"`
+            }>入牌堆</button>
+            <button class="btn" id="bgriver" ${
+              rk.ok ? '' : `disabled title="${esc(rk.why)}"`
+            }>入牌河</button>
+            <button class="btn" id="bgclose">关闭</button>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(el);
@@ -1715,10 +2019,6 @@ const TYPE_CLS: Record<string, string> = {
   状态: 'type-status',
 };
 const typeCls = (type: string): string => TYPE_CLS[type] ?? 'type-spell';
-
-/** 行首的小类型印记：法 / 装 / 态（不依赖颜色也能认，色弱也看得懂） */
-const sealHtml = (type: string): string =>
-  `<span class="dkseal" title="${esc(type)}">${esc(type.slice(0, 1))}</span>`;
 
 /** 打开「我的卡组」管理器 */
 export function openDeckManager(): void {

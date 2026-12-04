@@ -2,7 +2,7 @@
  * 对局会话：把引擎 + 两个玩家连接绑在一起，传输无关（Node 测试与
  * Cloudflare Durable Object 共用这一份逻辑）。
  *
- * 驱动模型与热座 UI 完全同构：
+ * 驱动模型：
  *   while (!gameOver) { await eng.beginTurn(); 等主动方发 endTurn 意图; await eng.endTurn(); }
  * 出牌/攻击/主动技/共鸣/余烬都是"一次引擎操作"，由意图触发，串行执行。
  *
