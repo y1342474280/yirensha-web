@@ -1,9 +1,12 @@
 /**
  * 卡图资产管线：assets-src/cards/rendered/<卡名>.png → web/assets/cards/<卡名>.webp
  *
- * 源图 356×616（tools/art/gen_card_images.py 产出，文件名 = safe_name(卡名)，
- * 非法字符 \/:*?"<>| 换成下划线）。这里降采样到宽 300 并转 webp，
+ * 源图 712×1232（tools/art/gen_card_images.py 以 S=2 渲染，文件名 = safe_name(卡名)，
+ * 非法字符 \/:*?"<>| 换成下划线）。这里**不再降采样**，按原生 712 宽转 webp q80，
  * 供手牌 / 场上格子 / 悬浮卡图 / 卡组图鉴使用。
+ *
+ * 2026-12-04：原来降采样到 300 宽 + q82，1x 成品在 2x 屏上发糊
+ * （悬浮大图 296 CSS px 宽 = 592 设备像素，素材只有 300）。改为 2x 源图直出。
  *
  * 用法：node tools/gen_card_imgs.mjs [--force]
  * 用户补了新卡图或重跑卡牌生成器后再跑一次即可。
@@ -31,8 +34,7 @@ for (const f of files) {
   const out = join(OUT, name + '.webp');
   if (!force && existsSync(out) && statSync(out).mtimeMs >= statSync(join(SRC, f)).mtimeMs) continue;
   await sharp(join(SRC, f))
-    .resize({ width: 300 })
-    .webp({ quality: 82 })
+    .webp({ quality: 80 })
     .toFile(out);
   made++;
 }
