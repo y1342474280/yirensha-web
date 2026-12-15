@@ -32,7 +32,7 @@ docs/
   rules/              规则书、wiki、英雄、裁决与判定资料
   data/               卡表、卡效分级、目标依赖、原始 xlsx
   archive/            已结束的规格、任务和历史审计（只作追溯）
-assets-src/
+assets-src/            本地美术源文件（不入库；克隆后可没有此目录）
   cards/template/     PSD 提取的卡框、徽章等模板
   cards/generated/    AI 生成的原始卡图（体积较大）
   cards/rendered/     合成后的 356×616 成品卡图
@@ -43,8 +43,9 @@ tools/
   data/               卡牌数据分析脚本
 archive/legacy/       旧单文件页面、UI 备份、一次性脚本
 references/           第三方参考源码，不属于本项目运行依赖
-异人杀助手/            早期微信小程序版本（保留，当前不同步维护）
 ```
+
+早期微信小程序和 `卡图输出/` 原始 PNG 已移出当前仓库；需要追溯时可查看删除前的 Git 历史。
 
 网页实际加载的压缩卡图在 `web/assets/cards/`，英雄图在 `web/assets/heroes/`，
 这些运行时资产需要保留并随网页部署。

@@ -18,8 +18,12 @@ __pycache__/
 .venv/
 venv/
 
-# 美术素材：保留本地源文件。是否改用 Git LFS / 移出仓库需另行确认，
-# 不在目录迁移时突然忽略它们，避免下次提交误删已跟踪素材。
+# 本地原始素材与早期版本：不随网页仓库发布；运行时 WebP 仍在 web/assets/。
+/assets-src/
+/卡图输出/
+/image/
+/异人杀助手/
+/batch_generate.py
 assets-src/cards/generated/_state.json
 assets-src/cards/generated/_state.json.lock
 
