@@ -8689,6 +8689,51 @@ console.log('\n【P1 · 卡面完整性清单】');
     formatCardIssues(badMount),
   );
 
+  // keyword 守卫：声明文本必须是卡表 kw 的真实成员。
+  const kwTypo = auditCardModules(
+    [{ name: '甲卡', text: '贯通', kw: [] }],
+    [
+      {
+        name: '甲卡',
+        clauses: [{ text: '贯通', status: 'implemented', mount: 'keyword' }],
+      },
+    ],
+    {},
+  );
+  ok(
+    'keyword 声明了卡表没有的词条 → 审计报错',
+    kwTypo.some((i) => i.card === '甲卡' && i.problem.includes('声明了卡面没有的词条')),
+    formatCardIssues(kwTypo),
+  );
+
+  const kwMissing = auditCardModules(
+    [{ name: '乙卡', text: '瞬发', kw: ['瞬发'] }],
+    [{ name: '乙卡', clauses: [] }],
+    {},
+  );
+  ok(
+    '卡表 kw 未在模块里声明 → 审计报错',
+    kwMissing.some((i) => i.card === '乙卡' && i.problem.includes('未声明的词条')),
+    formatCardIssues(kwMissing),
+  );
+
+  // 一条半句里并列多个词条（否极泰来的「压轴，回响」）必须按标点拆分后逐个校验。
+  const kwComposite = auditCardModules(
+    [{ name: '丙卡', text: '压轴，回响', kw: ['压轴', '回响'] }],
+    [
+      {
+        name: '丙卡',
+        clauses: [{ text: '压轴，回响', status: 'implemented', mount: 'keyword' }],
+      },
+    ],
+    {},
+  );
+  ok(
+    '并列 keyword 声明按标点拆分后通过',
+    !kwComposite.some((i) => i.problem.includes('词条')),
+    formatCardIssues(kwComposite),
+  );
+
   // R4 双注册检测：试点卡名不得出现在任何 LEGACY_* 表
   const legacyTables: [string, Record<string, unknown>][] = [
     ['LEGACY_EFFECTS', LEGACY_EFFECTS],
