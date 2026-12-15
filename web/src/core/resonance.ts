@@ -36,6 +36,7 @@ import { tierLabel, other } from './types';
 import { hasField } from './fields';
 import { EngineIO, HIDDEN_HAND_LABEL } from './io';
 import { dealDamage, healPlayer } from './combat';
+import { MODULE_RESONANCE } from './cards';
 import { resolveJingpingchi } from './effects';
 
 /**
@@ -247,7 +248,8 @@ const equipOn = (st: GameState, p: PlayerId): CardId[] =>
  * ⚠ 添加新共鸣的顺序：先在 `on` 里声明听哪些事件，再写 `when()` 门槛，
  *   最后才写 `run()`。三步缺一不可 —— 少了 `when()` 会问出一堆不该问的情况。
  */
-export const RESONANCE: Record<string, ResonDef> = {
+/** 【适配器】旧共鸣表 —— 未迁移的卡继续住在这里 */
+const LEGACY_RESONANCE: Record<string, ResonDef> = {
   // ---------------------------------------------------------------- 状态条件型
 
   /**
@@ -657,26 +659,10 @@ export const RESONANCE: Record<string, ResonDef> = {
   },
 
   /**
-   * 【星尘祈愿】"共鸣：星陨发动时，将此牌从牌河除外，星陨造成的伤害永久增加4，一局一次"。
-   * 加成记在**那张星陨实例**的 counter 上（永久跟牌走）；一局一次用共鸣卡
-   * 自己的 counter 当已用标记。
+   * 星尘祈愿已迁至 cards/pilot/xingchenqiyuan.ts（resonance）。
+   * 加成记在**那张星陨实例**的 counter 上（永久跟牌走）；
+   * 一局一次用 `st.xingchenUsed` 当已用标记。
    */
-  星尘祈愿: {
-    on: ['spellCast'],
-    when: (st, p, ctx) => ctx.actor === p && ctx.detail?.name === '星陨' && !st.xingchenUsed,
-    prompt: '除外此牌，星陨造成的伤害永久 +4（一局一次）',
-    async run(st, p, self, ctx, _io) {
-      st.toBanished(self);
-      st.xingchenUsed = true; // 一局一次
-      const xy = ctx.detail?.card;
-      if (xy != null && st.name(xy) === '星陨') {
-        st.cards[xy].counter += 4;
-        st.say(`【共鸣·星尘祈愿】除外自身，那张【星陨】的伤害永久 +4`);
-      } else {
-        st.say(`【共鸣·星尘祈愿】除外自身（未找到星陨实例，加成落空）`);
-      }
-    },
-  },
 
   /**
    * 【万法归流·恨江去】"共鸣：对方一回合内使用四张法术的场合，可以将此牌
@@ -823,6 +809,9 @@ export const RESONANCE: Record<string, ResonDef> = {
     },
   },
 };
+
+/** 共鸣总表 = 旧表 + 卡模块（模块优先） */
+export const RESONANCE: Record<string, ResonDef> = { ...LEGACY_RESONANCE, ...MODULE_RESONANCE };
 
 /** 已登记的共鸣卡名（供文档与自检） */
 export const RESONANCE_CARDS = new Set(Object.keys(RESONANCE));

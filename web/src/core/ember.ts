@@ -39,8 +39,9 @@ import type { GameState } from './state';
 import type { CardId, Category, PlayerId } from './types';
 import { upgradeTier, tierLabel } from './types';
 import type { EngineIO } from './io';
-import { hiddenHandLabels } from './io';
 import { dealDamage } from './combat';
+import { graveOf, pickOne } from './cards/helpers';
+import { MODULE_EMBERS } from './cards';
 import type { ChainLinkLike, ResonCtx, ResonEvent } from './resonance';
 
 /** 余烬定义 */
@@ -82,10 +83,6 @@ export interface EmberDef {
 
 // ---------------------------------------------------------------- 查询工具
 
-/** 某方墓地里的卡 */
-const graveOf = (st: GameState, p: PlayerId): CardId[] =>
-  st.p[p].grave.filter((c) => st.cards[c].zone === 'grave');
-
 /** 某方墓地里的法术牌 */
 const graveSpells = (st: GameState, p: PlayerId): CardId[] =>
   graveOf(st, p).filter((c) => st.category(c) === 'spell');
@@ -126,28 +123,6 @@ async function hitOppHero(
 
 const other = (p: PlayerId): PlayerId => (p === 0 ? 1 : 0);
 
-/** 从一组卡里问玩家选一张 */
-async function pickOne(
-  st: GameState,
-  io: EngineIO,
-  p: PlayerId,
-  title: string,
-  pool: CardId[],
-  /** 对手手牌保密（用户 2026-10-22）：标签换成"保密，当前不可见"，盲选 */
-  hidden = false,
-): Promise<CardId | null> {
-  if (pool.length === 0) return null;
-  const picked = await io.askPick(p, {
-    title,
-    cards: [...pool],
-    labels: hidden ? hiddenHandLabels(pool.length) : pool.map((c) => st.name(c)),
-    min: 1,
-    max: 1,
-    optional: false,
-  });
-  return picked[0] ?? pool[0];
-}
-
 // ---------------------------------------------------------------- 登记表
 
 /**
@@ -160,7 +135,8 @@ async function pickOne(
  * `implemented: false` 的卡：墓地里照样亮，但点下去会明说"效果尚未实现"。
  * 这是项目铁律——打出后什么都不发生跟 bug 无法区分。
  */
-export const EMBER: Record<string, EmberDef> = {
+/** 【适配器】旧余烬表 —— 未迁移的卡继续住在这里 */
+const LEGACY_EMBER: Record<string, EmberDef> = {
   // ================================================================ 条件型（当…时）
 
   /** 受到≥12的伤害时，将此牌从墓地除外，恢复5点生命值，如果自己因为此伤害死亡则免疫此伤害 */
@@ -186,29 +162,7 @@ export const EMBER: Record<string, EmberDef> = {
     },
   },
 
-  /** 受到伤害时可以将此牌从墓地除外，支付4生命值，免疫该伤害 */
-  无畏: {
-    on: ['damage'],
-    when: (st, p, ctx) => ctx.detail?.victim === p,
-    cost: '此牌从墓地除外 + 支付 4 生命',
-    prompt: '自己受到伤害 → 除外此牌、支付 4 生命，免疫该伤害',
-    async run(st, p, self, ctx) {
-      st.toBanished(self);
-      st.p[p].hp -= 4;
-      st.say(`【余烬·无畏】除外自身，支付 4 生命 → ${st.p[p].hp} HP`);
-      // "免疫该伤害"：伤害在事件发出前已扣血（甚至已判负）——
-      // 事后补回实扣值，若因此致死则撤销判负（同生死簿的替代模式）。
-      const taken = ctx?.detail?.amount ?? 0;
-      if (taken > 0) {
-        st.p[p].hp += taken;
-        st.say(`【余烬·无畏】免疫了该次 ${taken} 点伤害 → ${st.p[p].hp} HP`);
-        if (st.p[p].hp > 0 && st.gameOver != null) {
-          st.gameOver = null;
-          st.say(`【余烬·无畏】致命伤害被免疫，对局继续`);
-        }
-      }
-    },
-  },
+  /** 无畏已迁至 cards/pilot/wuwei.ts（timing.prevent + ember） */
 
   /** 受到致命伤害时将此牌从墓地除外，该伤害转为治疗 */
   生死簿: {
@@ -396,58 +350,7 @@ export const EMBER: Record<string, EmberDef> = {
 
   // ================================================================ 无条件型（可以…，玩家点墓地发动）
 
-  /**
-   * 【星尘祈愿】余烬：此牌从墓地除外，将星陨从墓地返回牌组，抽一张牌。
-   *
-   * "返回牌组"= 洗回（位置随机）—— 不是置于牌顶/牌底。
-   */
-  星尘祈愿: {
-    on: [], free: true,
-    when: (st, p, ctx) => {
-      const self = ctx.detail?.card;
-      return graveOf(st, p).some((c) => st.name(c) === '星陨' && c !== self);
-    },
-    cost: '此牌除外',
-    prompt: '除外此牌，墓地的【星陨】洗回牌组，抽 1 张牌',
-    async run(st, p, self, _ctx, io) {
-      const pool = graveOf(st, p).filter((c) => st.name(c) === '星陨' && c !== self);
-      if (pool.length === 0) {
-        st.say(`【余烬·星尘祈愿】墓地里没有【星陨】，效果不成立`);
-        return;
-      }
-      const xy = await pickOne(st, io, p, '【余烬·星尘祈愿】选择要洗回牌组的【星陨】', pool);
-      st.toBanished(self);
-      if (xy != null) {
-        st.place(xy, 'deck', st.cards[xy].owner);
-        st.rng.shuffle(st.p[st.cards[xy].owner].deck);
-        st.say(`【余烬·星尘祈愿】【星陨】洗回牌组`);
-      }
-      st.draw(p, 1);
-    },
-  },
-
-  /**
-   * 【饮血剑】余烬：支付8生命从墓地装备这个武器。
-   *
-   * R-70（推定）：支付生命不能支付到 0 —— hp 必须 > 8。
-   * 卡面没写上限，若设计者允许"付到死"，把 when 里的 `> 8` 改成 `>= 8` 即可。
-   */
-  饮血剑: {
-    on: [], free: true,
-    when: (st, p) => st.weaponOf(p) == null && st.p[p].hp > 8,
-    cost: '支付 8 生命',
-    prompt: '支付 8 生命，从墓地装备此武器',
-    async run(st, p, self) {
-      if (st.p[p].hp <= 8) {
-        st.say(`【余烬·饮血剑】生命不足 9，无法支付 8 点，效果不成立`);
-        return;
-      }
-      st.p[p].hp -= 8;
-      st.say(`【余烬·饮血剑】支付 8 生命 → ${st.p[p].hp} HP`);
-      st.placeToField(self, p);
-      st.say(`【余烬·饮血剑】装备了【饮血剑】(${st.cards[self].atk}/${st.cards[self].dur})`);
-    },
-  },
+  /** 星尘祈愿与饮血剑已迁至 cards/pilot/（xingchenqiyuan / yinxuejian） */
 
   /**
    * 【真界起源·世界树】余烬：将此牌从墓地除外，提升1个等阶，获得1点灵能，恢复4点生命。
@@ -1038,6 +941,9 @@ export const EMBER: Record<string, EmberDef> = {
     },
   },
 };
+
+/** 余烬总表 = 旧表 + 卡模块（模块优先） */
+export const EMBER: Record<string, EmberDef> = { ...LEGACY_EMBER, ...MODULE_EMBERS };
 
 /** 已登记的余烬卡名（供文档与自检） */
 export const EMBER_CARDS = new Set(Object.keys(EMBER));

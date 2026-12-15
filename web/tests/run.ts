@@ -23,6 +23,12 @@ import { heroAtkBonus, heroSpellBonus } from '../src/core/heroMods';
 import { StandardAI } from '../src/core/ai';
 import { viewOf } from '../src/core/view';
 import { hydrateView, loadState, saveState } from '../src/core/serialize';
+import { CARD_MODULES } from '../src/core/cards';
+import { auditCardModules, formatCardIssues } from '../src/core/cards/audit';
+import { LEGACY_CLAUSES } from '../src/core/cards/legacyClauses';
+import { splitCardText } from '../src/core/cards/clauses';
+import { diffSnap, pilotSnapshots } from './pilotParity';
+import { PILOT_PARITY_BASELINE } from './pilotParity.baseline';
 
 // 只在 Node 里跑，浏览器构建不包含这个文件
 declare const process: { exit(code: number): never };
@@ -8135,6 +8141,89 @@ console.log('\n【P0-11 · 不可大意（余烬）：对方该次治疗无效�
   await eng.flushEmber();
   eq('该次治疗被扣回 → 30（原 bug：停在 35）', eng.st.p[1].hp, 30);
   eq('此卡除外', eng.st.cards[bk].zone, 'banished');
+}
+
+// ================================================================ P1 · 卡牌模块化
+
+console.log('\n【P1 · 卡面完整性清单】');
+{
+  const issues = auditCardModules();
+  ok(
+    `全部 ${CARDS.length} 张卡的半句都已显式声明（模块或基线）`,
+    issues.length === 0,
+    formatCardIssues(issues).slice(0, 800),
+  );
+  eq('试点卡模块数', CARD_MODULES.length, 5);
+  eq(
+    '未迁移卡基线覆盖 = 卡表 - 试点',
+    Object.keys(LEGACY_CLAUSES).length,
+    CARDS.length - CARD_MODULES.length,
+  );
+
+  // 反例 ①：少声明一个半句 → 必须报"未声明的半句"
+  const dropped = CARD_MODULES.map((m) => (m.name === '星陨' ? { ...m, clauses: [] } : m));
+  const bad1 = auditCardModules(CARDS, dropped);
+  ok(
+    '少声明半句 → 审计报错（未声明的半句）',
+    bad1.some((i) => i.card === '星陨' && i.problem.includes('未声明的半句')),
+    formatCardIssues(bad1),
+  );
+
+  // 反例 ②：声明了卡面里没有的半句 → 必须报错
+  const typo = CARD_MODULES.map((m) =>
+    m.name === '星陨'
+      ? { ...m, clauses: [...m.clauses, { text: '对对方造成 99 伤害', status: 'none' as const }] }
+      : m,
+  );
+  const bad2 = auditCardModules(CARDS, typo);
+  ok(
+    '声明了卡面不存在的半句 → 审计报错',
+    bad2.some((i) => i.card === '星陨' && i.problem.includes('不存在')),
+    formatCardIssues(bad2),
+  );
+
+  // 反例 ③：既没模块也没进基线的新卡 → 必须报错
+  const bad3 = auditCardModules([{ name: '新卡', text: '甲。乙。' }], [], {});
+  ok(
+    '未纳管的新卡 → 审计报错',
+    bad3.some((i) => i.card === '新卡' && i.problem.includes('既没有卡模块')),
+    formatCardIssues(bad3),
+  );
+
+  // 反例 ④：基线句数与卡面不一致（卡面改过）→ 必须报错
+  const bad4 = auditCardModules(
+    [{ name: '旧卡', text: '甲。乙。' }],
+    [],
+    { 旧卡: splitCardText('甲。') },
+  );
+  ok(
+    '卡面改了但基线没跟上 → 审计报错',
+    bad4.some((i) => i.card === '旧卡' && i.problem.includes('不一致')),
+    formatCardIssues(bad4),
+  );
+
+  // status: 'none' 也算"显式声明"
+  const withNone = CARD_MODULES.map((m) =>
+    m.name === '星陨'
+      ? { ...m, clauses: [{ text: '对对方造成6伤害', status: 'none' as const }] }
+      : m,
+  );
+  const noneIssues = auditCardModules(CARDS, withNone);
+  ok(
+    'status=none 的半句不会再被报"未声明"',
+    !noneIssues.some((i) => i.card === '星陨' && i.problem.includes('未声明的半句')),
+    formatCardIssues(noneIssues),
+  );
+}
+
+console.log('\n【P1 · 试点卡新旧行为逐字段对照】');
+{
+  const now = await pilotSnapshots();
+  eq('剧本数量与基线一致', now.length, PILOT_PARITY_BASELINE.length);
+  for (let i = 0; i < Math.min(now.length, PILOT_PARITY_BASELINE.length); i++) {
+    const diffs = diffSnap(PILOT_PARITY_BASELINE[i], now[i]);
+    ok(`【${now[i].name}】与迁移前一致`, diffs.length === 0, diffs.join('；'));
+  }
 }
 
 // ================================================================ 结果

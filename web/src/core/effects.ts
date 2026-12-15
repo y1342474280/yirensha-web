@@ -9,6 +9,7 @@
  */
 
 import { dealDamage, grantArmor, healPlayer } from './combat';
+import { MODULE_ACTIVES, MODULE_EFFECTS, MODULE_PREVENTS, MODULE_TRIGGERS } from './cards';
 import { DAMAGE_CARDS } from './damageCards';
 import { EMBER_CARDS } from './ember';
 import { hasField } from './fields';
@@ -16,6 +17,7 @@ import { ferry, rollFortune, scry, xiaYuKeDiscard } from './fortune';
 import { EngineIO, HIDDEN_HAND_LABEL, hiddenHandLabels } from './io';
 import { costOf } from './rules';
 import { GameState } from './state';
+import { linkedDamageTarget, resolveDamageTarget } from './targeting';
 import { PointCtx, TimingPoint } from './timing';
 import { CardId, Category, ChainLink, PlayerId, Target, ceilInt, other, tierLabel, upgradeTier } from './types';
 
@@ -75,53 +77,11 @@ export type EffectFn = (a: EffArgs) => Promise<void>;
  * ⚠ 武器不在其中（R-56，2026-10-19 用户修订）：
  *   武器的耐久只能通过「被攻击」消耗 1 点来降低，不能成为法术的对象。
  *   所以法术目标与攻击目标**不是同一个集合** —— 攻击可以打武器，法术不行。
+ *
+ * 实体已抽到 `targeting.ts`：卡模块要调用它，而本文件要 import
+ * `cards/index.ts`，放在一起会成环。这里保留 re-export，旧调用点一行不用改。
  */
-export function damageTargets(st: GameState, caster: PlayerId): { targets: Target[]; labels: string[] } {
-  const opp = other(caster);
-  const targets: Target[] = [{ kind: 'hero', player: opp }];
-  const labels = [`P${opp} 英雄 (${st.p[opp].hp}HP)`];
-  for (const id of st.p[opp].field) {
-    if (st.sub(id) !== '宝具') continue;
-    // 帷幕（2026-12-02 补齐词条）：无法成为对方法术牌目标 ——
-    // 这里列出的本来就是对方的宝具、施法者是对方视角，命中即过滤
-    if (st.hasKw(id, '帷幕')) continue;
-    targets.push({ kind: 'equip', card: id });
-    labels.push(`【${st.name(id)}】宝具 耐久 ${Math.max(0, st.cards[id].dur)}`);
-  }
-  return { targets, labels };
-}
-
-export async function askDamageTarget(
-  st: GameState,
-  io: EngineIO,
-  caster: PlayerId,
-  title: string,
-  damage?: number,
-): Promise<Target> {
-  const { targets, labels } = damageTargets(st, caster);
-  const picked = await io.askTarget(caster, { title, targets, labels, optional: false, damage });
-  return picked != null && targets.some((t) => sameDamageTarget(t, picked)) ? picked : targets[0];
-}
-
-function sameDamageTarget(a: Target, b: Target): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'hero' && b.kind === 'hero') return a.player === b.player;
-  return a.kind === 'equip' && b.kind === 'equip' && a.card === b.card;
-}
-
-/** 目标可能在连锁响应中离场；失效后必须重新选择，不能结算到墓地实例上。 */
-export async function resolveDamageTarget(
-  st: GameState,
-  io: EngineIO,
-  caster: PlayerId,
-  target: Target | null | undefined,
-  title: string,
-  damage?: number,
-): Promise<Target> {
-  const { targets } = damageTargets(st, caster);
-  if (target != null && targets.some((t) => sameDamageTarget(t, target))) return target;
-  return askDamageTarget(st, io, caster, title, damage);
-}
+export { damageTargets, resolveDamageTarget } from './targeting';
 
 function copiedEffectLink(source: ChainLink, name: string): ChainLink {
   // 伤害牌重选目标；响应牌继承源连锁宣告时选定的反驳对象。
@@ -142,13 +102,6 @@ function copiedEffectLink(source: ChainLink, name: string): ChainLink {
   };
 }
 
-async function linkedDamageTarget(st: GameState, io: EngineIO, link: ChainLink, damage?: number): Promise<Target> {
-  const target = await resolveDamageTarget(st, io, link.caster, link.target, `【${link.name}】选择伤害目标`, damage);
-  // 多段伤害共用目标；若下一段前目标离场，下一次调用会重新询问并覆盖。
-  link.target = target;
-  return target;
-}
-
 /** 找连锁里某个 id 的项 */
 function findLink(st: GameState, id: number | null): ChainLink | undefined {
   if (id == null) return undefined;
@@ -157,17 +110,14 @@ function findLink(st: GameState, id: number | null): ChainLink | undefined {
 
 // ---------------------------------------------------------------- 效果表
 
-export const EFFECTS: Record<string, EffectFn> = {
+/**
+ * 【适配器】旧效果表 —— 未迁移的卡继续住在这里。
+ * 已迁移的卡从 `cards/` 的模块汇总进来（见下方 `EFFECTS`），模块优先。
+ */
+const LEGACY_EFFECTS: Record<string, EffectFn> = {
   // ---- 一阶 ----
 
-  /** 对对方造成 6 伤害 */
-  async 星陨({ st, io, link }) {
-    // 【共鸣·星尘祈愿】伤害永久 +4 记在这张星陨实例的 counter 上
-    const boost = link.card != null ? st.cards[link.card].counter : 0;
-    const damage = 6 + boost;
-    const t = await linkedDamageTarget(st, io, link, damage);
-    await dealDamage(st, io, link.caster, t, damage, { kind: 'spell', source: link.card });
-  },
+  /** 星陨已迁至 cards/pilot/xingyun.ts（模块优先） */
 
   /** 压轴。破坏场上指定一张状态牌，恢复 4 生命 */
   async 净化({ st, io, link }) {
@@ -243,8 +193,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     st.say(`【长考】将【${st.name(c)}】置于牌堆顶`);
   },
 
-  /** 攻击造成伤害时附带 50% 回血（被动，见 rules.attack） */
-  async 饮血剑() {},
+  /** 饮血剑已迁至 cards/pilot/yinxuejian.ts（main 空占位 + passive 回血） */
 
   /** 直到此状态消失，获得 12 临时护甲 */
   async 天佑({ st, link }) {
@@ -273,26 +222,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     }
   },
 
-  /** 将一张【星陨】从牌堆/墓地加入手牌（多张时由玩家选 —— 卡面说"一张"） */
-  async 星尘祈愿({ st, io, link }) {
-    const p = link.caster;
-    const pool = [...st.p[p].deck, ...st.p[p].grave].filter((c) => st.name(c) === '星陨');
-    if (pool.length === 0) {
-      st.say('【星尘祈愿】牌堆与墓地中没有【星陨】');
-      return;
-    }
-    const picked = await io.askPick(p, {
-      title: '【星尘祈愿】选择加入手牌的【星陨】',
-      cards: pool,
-      labels: pool.map((c) => (st.cards[c].zone === 'grave' ? '墓地' : '牌堆')),
-      min: 1,
-      max: 1,
-      optional: false,
-    });
-    const c = picked[0] ?? pool[0];
-    st.place(c, 'hand', p);
-    st.say(`【星尘祈愿】将【星陨】从${st.cards[c].zone === 'deck' ? '牌堆' : '墓地'}加入手牌`);
-  },
+  /** 星尘祈愿已迁至 cards/pilot/xingchenqiyuan.ts（main + resonance + ember + requirement） */
 
   /** 瞬发。选定对手 2 张牌除外；此牌不在场上时它们回到相应位置 */
   async 破魔封禁({ st, io, link }) {
@@ -3858,10 +3788,7 @@ export const EFFECTS: Record<string, EffectFn> = {
    * 与 PREVENTS 同构：EFFECTS = 打出时结算一次，TRIGGERS = 已经在场上等事件。
    * ================================================================ */
 
-  /** 在场上：一回合一次，自己牌被无效时破坏对方随机一张手牌（触发见 TRIGGERS） */
-  async 伤心奇花({ st }) {
-    st.say('【伤心奇花】在场上：一回合一次，自己牌被无效时破坏对方随机一张手牌');
-  },
+  /** 伤心奇花已迁至 cards/pilot/shangxinqihua.ts（main 占位 + trigger + leave） */
 
   /** 在场上：受到攻击时运势 4 免疫本次攻击伤害（免疫窗口见 PREVENTS） */
   async 福星({ st }) {
@@ -4109,6 +4036,9 @@ export const EFFECTS: Record<string, EffectFn> = {
   },
 };
 
+/** 主效果总表 = 旧表 + 卡模块（模块优先） */
+export const EFFECTS: Record<string, EffectFn> = { ...LEGACY_EFFECTS, ...MODULE_EFFECTS };
+
 // ---------------------------------------------------------------- 主动技（点卡发动）
 
 /**
@@ -4149,7 +4079,8 @@ export interface ActiveDef {
 
 const OK_ACTIVE = { ok: true, why: '' };
 
-export const ACTIVES: Record<string, ActiveDef> = {
+/** 【适配器】旧主动技表 —— 未迁移的卡继续住在这里 */
+const LEGACY_ACTIVES: Record<string, ActiveDef> = {
   /**
    * 【司天布序神卷】自己回合内，一回合一次：占卜 2，其中可使用的牌免灵能依次释放，
    * 然后此武器耐久 -1（归零即破坏）。
@@ -4377,6 +4308,9 @@ export const ACTIVES: Record<string, ActiveDef> = {
   },
 };
 
+/** 装备主动技总表 = 旧表 + 卡模块（模块优先） */
+export const ACTIVES: Record<string, ActiveDef> = { ...LEGACY_ACTIVES, ...MODULE_ACTIVES };
+
 /** 圆满：三类等阶全满 3 阶，**计入临时提升**（潜能爆发那类，v2.3 明确） */
 function isYuanman(st: GameState, p: PlayerId): boolean {
   const t = st.p[p].tiers;
@@ -4473,17 +4407,10 @@ export interface PreventDef {
 
 const OKP = { ok: true, why: '' };
 
-export const PREVENTS: Record<string, PreventDef> = {
+/** 【适配器】旧免疫窗口表 —— 未迁移的卡继续住在这里 */
+const LEGACY_PREVENTS: Record<string, PreventDef> = {
   /** 支付 4 生命，免疫该伤害 */
-  无畏: {
-    text: '支付 4 生命，免疫该伤害',
-    usable: (st, p) => (st.p[p].hp > 4 ? OKP : { ok: false, why: '生命不足 4，无法支付' }),
-    async run({ st, p }) {
-      st.p[p].hp -= 4;
-      st.say(`【无畏】支付 4 点生命 → ${st.p[p].hp}，免疫该伤害`);
-      return true;
-    },
-  },
+  /** 无畏已迁至 cards/pilot/wuwei.ts（timing.prevent + ember） */
 
   /** 免疫一次伤害；伤害 >10 时抽 1 张 */
   乘风起: {
@@ -4684,6 +4611,9 @@ export const PREVENTS: Record<string, PreventDef> = {
   },
 };
 
+/** 免疫窗口总表 = 旧表 + 卡模块（模块优先） */
+export const PREVENTS: Record<string, PreventDef> = { ...LEGACY_PREVENTS, ...MODULE_PREVENTS };
+
 /**
  * 装备触发式响应（在场上的装备，被事件叫醒）。
  *
@@ -4746,7 +4676,8 @@ const noT = (why: string) => ({ ok: false, why });
 /** 取连锁顶（时点响应要无效的那张牌） */
 const topLink = (st: GameState) => st.chain[st.chain.length - 1];
 
-export const TRIGGERS: Record<string, TriggerDef> = {
+/** 【适配器】旧触发式响应表 —— 未迁移的卡继续住在这里 */
+const LEGACY_TRIGGERS: Record<string, TriggerDef> = {
   /**
    * 【定风珠】"一回合一次，对方发动的含有【风】字段的牌效果无效并破坏"。
    *
@@ -4818,29 +4749,11 @@ export const TRIGGERS: Record<string, TriggerDef> = {
   },
 
   /**
-   * 【伤心奇花】"一回合一次，自己牌效果被无效的场合才能发动，
-   * 破坏对方随机一张手牌"。
+   * 伤心奇花已迁至 cards/pilot/shangxinqihua.ts（timing.trigger）。
    *
-   * 听 `negated` 而不是 `lose`：`lose` 混了弃置/破坏/除外，
+   * 注意：它听 `negated` 而不是 `lose` —— `lose` 混了弃置/破坏/除外，
    * 用它会让"对手弃了张牌"也叫醒这张卡。
    */
-  伤心奇花: {
-    label: '自己牌被无效 → 破坏对方随机一张手牌',
-    once: true,
-    usable: ({ st, p, point, ctx }) => {
-      if (point !== 'negated') return noT('不是被无效的场合');
-      if (ctx.actor !== p) return noT('被无效的不是自己的牌');
-      if (st.p[other(p)].hand.length === 0) return noT('对方没有手牌可破坏');
-      return OKT;
-    },
-    run: async ({ st, p }) => {
-      const opp = other(p);
-      const hand = st.p[opp].hand;
-      const c = hand[st.rng.range(hand.length)];
-      st.say(`【伤心奇花】破坏对方随机一张手牌【${st.name(c)}】`);
-      st.toGrave(c);
-    },
-  },
 
   /**
    * 【邪绝求】"受到 ≥5 的伤害后，运势 1：抽 1 张牌，运势 6：弃置所有手牌"。
@@ -4950,6 +4863,9 @@ export const TRIGGERS: Record<string, TriggerDef> = {
     },
   },
 };
+
+/** 触发式响应总表 = 旧表 + 卡模块（模块优先） */
+export const TRIGGERS: Record<string, TriggerDef> = { ...LEGACY_TRIGGERS, ...MODULE_TRIGGERS };
 
 /**
  * 有实现的卡（用于界面标注"已实现/未实现"）。
