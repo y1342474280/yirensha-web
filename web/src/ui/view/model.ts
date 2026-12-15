@@ -85,6 +85,10 @@ export interface SeatVM {
   skills: SkillVM[];
   handCount: number;
   deckCount: number;
+  /** 展示用装备格：固定 5 格（武 1 + 宝 4），实际可放 1+宝具槽，超出则扩展 */
+  equipSlots: number;
+  /** 展示用状态格：固定 5 格；规则无上限，超出则扩展 */
+  statusSlots: number;
   riverCount: number;
   riverHot: boolean;
   riverBadge: string;
@@ -291,7 +295,7 @@ function fieldCells(st: GameState, p: PlayerId, mine: boolean, src: DuelSource):
       sub,
       subClass: subClass(sub),
       art: cardImgHtml(st.name(c), 'cimg', true),
-      seal: cat === 'equip' ? '装' : isStatus ? '态' : '法',
+      seal: cat === 'equip' ? (sub === '武器' ? '武' : '宝') : isStatus ? '态' : '法',
       stat: `${sub}${atk} · ${isStatus ? `${dur} 回合` : `${dur} 耐`}`,
       dur,
       activeLabel,
@@ -340,6 +344,8 @@ export function buildDuelVM(src: DuelSource): DuelVM {
     const readyR = mine && st.resonReady.some((c) => ps.river.includes(c));
     const freeR = mine && eng.freeResonance(p).length > 0;
     const hot = readyR || freeR;
+    const equipCount = ps.field.filter((c) => st.category(c) === 'equip').length;
+    const statusCount = ps.field.filter((c) => st.category(c) === 'status').length;
     return {
       p,
       side: mine ? '我方' : '对手',
@@ -364,6 +370,8 @@ export function buildDuelVM(src: DuelSource): DuelVM {
       skills: heroSkills(st, p, me, locked),
       handCount: ps.hand.length,
       deckCount: ps.deck.length,
+      equipSlots: Math.max(5, equipCount),
+      statusSlots: Math.max(5, statusCount),
       riverCount: ps.river.length,
       riverHot: hot,
       riverBadge: readyR ? '待裁决' : freeR ? '可发动' : '',

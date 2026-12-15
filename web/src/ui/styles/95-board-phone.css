@@ -1,0 +1,81 @@
+/* 手机横屏（844×390 为主）：单排 10 格、角色卡压缩、资源入口收进手牌坞 */
+@media (max-width: 980px) and (orientation: landscape) {
+  .duel { grid-template-rows: 46px minmax(0, 1fr) 116px; --card-h: 98px; }
+  .k-body { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px 6px 0; }
+  .k-deckmini { display: flex; gap: 3px; }
+  .k-turn-prio { display: none; }
+  .k-turn { gap: 7px; }
+  .k-turn-phase { font-size: 10px; padding: 1px 6px; }
+
+  .board { padding: 4px 5px; gap: 2px; grid-template-rows: minmax(0, 1fr) 18px minmax(0, 1fr); }
+  .board::after { width: 260px; box-shadow: 0 0 0 24px rgba(217, 180, 106, .015), inset 0 0 40px rgba(217, 180, 106, .03); }
+  .lane { grid-template-columns: 104px minmax(0, 1fr); gap: 5px; }
+  .lane .piles { display: none; }
+
+  .hero-panel { gap: 2px; padding: 4px 5px; border-radius: 8px; }
+  .hero-panel .pavatar { width: 26px; height: 26px; }
+  .hp-head { gap: 4px; }
+  .hp-side { font-size: 7px; letter-spacing: .06em; }
+  .hp-side .tag { display: none; }
+  .hp-hero { font-size: 10px; }
+  .hp-hp { font-size: 8px; }
+  .hp-hp b { font-size: 15px; }
+  .hp-bar { height: 6px; }
+  .hp-meta { gap: 4px; flex-wrap: nowrap; }
+  .hp-energy { gap: 2px; font-size: 7px; }
+  .hp-energy b { font-size: 10px; }
+  .pips { gap: 1px; }
+  .pips i { width: 4px; height: 4px; }
+  .hp-atk b { font-size: 10px; }
+  .hp-atk svg { width: 9px; height: 9px; }
+  .hp-meta .tiers { display: none; }
+  .hp-sub { display: none; }
+  .hp-badges { display: none; }
+  .hp-skills { gap: 2px; }
+  .hp-skills .heroskill { min-height: var(--tap); font-size: 9px; padding: 0 2px; }
+
+  .zones { display: flex; gap: 3px; }
+  .zgroup { flex: 1 1 0; grid-template-rows: 9px minmax(0, 1fr); }
+  .zcap { width: 100%; font-size: 8px; line-height: 9px; letter-spacing: .04em; color: rgba(148, 163, 196, .66); }
+  .zcap i { font-size: 8px; color: var(--dim); }
+  .zgrid { grid-template-columns: repeat(var(--slots), minmax(0, 56px)); gap: 2px; }
+  .fslot.empty i { font-size: 9px; }
+  .fslot.filled .fseal { width: 12px; height: 12px; font-size: 7px; line-height: 10px; top: 2px; left: 2px; }
+  .fslot.filled .fstats { font-size: 7px; line-height: 10px; padding: 0 2px; }
+  .fslot.filled .fname { font-size: 7px; line-height: 10px; bottom: 11px; }
+  .fslot.filled .act { height: 13px; min-width: 22px; font-size: 7px; line-height: 13px; padding: 0 2px; top: 2px; right: 2px; }
+
+  .axis { height: 18px; }
+  .axis-medal { gap: 5px; padding: 1px 10px; }
+  .axis-medal b { font-size: 9px; letter-spacing: .08em; }
+  .axis-medal i { font-size: 8px; }
+  .axis-medal::before, .axis-medal::after { width: 3px; height: 3px; }
+  .axis-prio { display: none; }
+
+  .dtzones { grid-template-columns: repeat(3, minmax(48px, 1fr)); gap: 3px; }
+  .dtzone { min-height: var(--tap); padding: 1px 4px; column-gap: 3px; }
+  .dtzone b { font-size: 12px; }
+  .dtzone .dzi { width: 12px; height: 12px; }
+  .dtzone i { font-size: 7px; }
+  .dtzone .zbadge { display: none; }
+}
+
+/* 桌面不显示紧凑资源数字（左右资源区已有） */
+.k-deckmini { display: none; align-items: center; gap: 4px; }
+.k-deckmini span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  font-size: 9px;
+  color: var(--faint);
+}
+.k-deckmini b { font-family: var(--font-num); font-size: 12px; color: var(--text-2); }
+
+@media (max-width: 980px) and (orientation: landscape) {
+  .k-deckmini { display: flex; }
+  .dtzone.dim { display: grid; }
+  .hero-panel { width: 100%; }
+}

@@ -1,0 +1,14 @@
+/* 平板横屏：v3 战盘仍是两栏（战场 + 战报），避免沿用旧版三栏 */
+@media (min-width: 981px) and (max-width: 1180px) {
+  .k-body { grid-template-columns: minmax(0, 1fr) 250px; gap: 8px; }
+  .lane { grid-template-columns: 180px minmax(0, 1fr) 104px; gap: 8px; }
+  .zgrid { grid-template-columns: repeat(var(--slots), minmax(0, 80px)); }
+  .hero-panel { padding: 7px 8px; }
+  .hero-panel .pavatar { width: 36px; height: 36px; }
+  .hp-hero { font-size: 12px; }
+  .hp-hp b { font-size: 20px; }
+  .hp-skills .heroskill { min-height: 34px; font-size: 9px; }
+  .piles { gap: 3px; }
+  .pile b { font-size: 15px; }
+  .axis { height: 28px; }
+}

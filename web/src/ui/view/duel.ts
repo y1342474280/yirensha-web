@@ -56,68 +56,103 @@ function skillsHtml(seat: SeatVM): string {
     .join('');
 }
 
-function seatPanel(seat: SeatVM): string {
-  return `<section class="seat ${seat.isMe ? 'me' : 'opp'}${seat.active ? ' active' : ''}" data-seat="${seat.p}">
-    <div class="seat-head">
+function energyPips(seat: SeatVM): string {
+  const max = Math.max(1, seat.energyMax);
+  const lit = Math.min(seat.energy, max);
+  const over = Math.min(seat.overEnergy, 4);
+  return `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}${'<i class="over on"></i>'.repeat(over)}</span>`;
+}
+
+/** 角色卡：头像、生命、灵能、攻击、等阶、英雄技能。桌面在左，手机压缩成窄条。 */
+function heroPanel(seat: SeatVM): string {
+  const badges = seat.status
+    .slice(0, 3)
+    .map((s) => `<span class="hp-badge${s.bad ? ' bad' : ''}" title="${esc(s.tip)}">${esc(s.label)}</span>`)
+    .join('');
+  return `<section class="hero-panel ${seat.isMe ? 'me' : 'opp'}${seat.active ? ' active' : ''}" data-seat="${seat.p}" aria-label="${esc(seat.side)}角色">
+    <div class="hp-head">
       ${avatarHtml(seat)}
-      <div class="seat-id">
-        <div class="pname">${esc(seat.side)}${seat.active ? '<span class="tag">行动</span>' : ''}</div>
-        <div class="ptitle" title="${esc(seat.heroTitle)}">${esc(seat.hero)} · ${esc(seat.heroTitle)}</div>
+      <div class="hp-id">
+        <b class="hp-side">${esc(seat.side)}${seat.active ? '<span class="tag">行动</span>' : ''}</b>
+        <span class="hp-hero" title="${esc(seat.hero)} · ${esc(seat.heroTitle)}">${esc(seat.hero)}</span>
       </div>
-      <span class="seat-hand" title="手牌 ${seat.handCount} 张">${seat.handCount}</span>
-      <span class="seat-deck" title="牌堆剩余 ${seat.deckCount} 张">堆${seat.deckCount}</span>
+      <span class="hp-hp" title="生命 ${seat.hp}/${seat.maxHp}"><b>${seat.hp}</b><i>/${seat.maxHp}</i></span>
     </div>
-    <div class="hpbar${seat.low ? ' low' : ''}" title="生命 ${seat.hp}/${seat.maxHp}${seat.armor ? ` · 护甲 ${seat.armor}` : ''}">
-      <i class="hpfill" style="width:${seat.hpPct}%"></i>
-      <span class="hptxt"><b>${seat.hp}</b><em>/${seat.maxHp}</em>${seat.armor > 0 ? `<s>甲 ${seat.armor}</s>` : ''}</span>
+    <div class="hp-bar${seat.low ? ' low' : ''}">
+      <i style="width:${seat.hpPct}%"></i>
+      ${seat.armor > 0 ? `<s>甲 ${seat.armor}</s>` : ''}
     </div>
-    ${energyHtml(seat)}
-    <div class="seat-stats">
-      <span class="stat atk" title="${esc(seat.atkTip)}"><b>${seat.atk}</b><i>攻击</i></span>
+    <div class="hp-meta">
+      <span class="hp-energy" title="灵能 ${seat.energy}/${seat.energyMax}">${energyPips(seat)}<b>${seat.energy}</b><i>/${seat.energyMax}</i></span>
+      <span class="hp-atk" title="${esc(seat.atkTip)}">${ICON.attack}<b>${seat.atk}</b></span>
       ${tiersHtml(seat.tiers)}
-      <span class="stat deck" title="牌堆剩余 ${seat.deckCount} 张"><b>${seat.deckCount}</b><i>牌堆</i></span>
     </div>
-    <div class="seat-skills" aria-label="英雄技能">${skillsHtml(seat)}</div>
-    ${
-      seat.status.length
-        ? `<div class="buffs">${seat.status
-            .map((b) => `<span class="buff${b.bad ? ' bad' : ''}" title="${esc(b.tip)}">${esc(b.label)}</span>`)
-            .join('')}</div>`
-        : ''
-    }
+    <div class="hp-sub"><span>手牌 <b>${seat.handCount}</b></span><span>牌堆 <b>${seat.deckCount}</b></span></div>
+    <div class="hp-skills" aria-label="英雄技能">${skillsHtml(seat)}</div>
+    ${badges ? `<div class="hp-badges">${badges}</div>` : ''}
   </section>`;
 }
 
-function riverBtn(seat: SeatVM): string {
-  return `<button type="button" class="river-btn${seat.riverHot ? ' hot' : ''}" data-z="river" data-zp="${seat.p}" title="${
-    seat.isMe ? '牌河：点击查看，可发动的共鸣会高亮' : '对方牌河：内容保密，仅公开数量'
-  }">
-    <span class="river-icon">${ICON.river}</span>
-    <span class="river-copy"><small>${seat.isMe ? '我方' : '对方'}</small><b>牌河</b></span>
-    <span class="zn">${seat.riverCount}</span>
-    ${seat.riverBadge ? `<span class="zbadge">${esc(seat.riverBadge)}</span>` : ''}
-  </button>`;
+function emptySlot(kind: 'equip' | 'status', idx: number): string {
+  const weapon = kind === 'equip' && idx === 0;
+  const mark = kind === 'status' ? '态' : weapon ? '武' : '宝';
+  const tip = kind === 'status' ? '状态区：规则无槽位上限' : weapon ? '武器槽：1' : '宝具槽';
+  return `<div class="fslot empty ${kind}${weapon ? ' weapon' : ''}" title="${tip}"><i>${mark}</i></div>`;
 }
 
-function fieldCell(c: FieldCellVM): string {
-  return `<div class="fcell type-${c.category} ${c.subClass}${c.juezhiReady ? ' juezhi-ready' : ''}" data-fieldcard="${c.id}" title="${esc(
-    c.tip,
-  )}">
-    ${c.art}
-    <span class="fseal">${esc(c.seal)}</span>
-    <span class="fstats">${esc(c.stat)}</span>
-    ${c.activeLabel ? `<span class="act ${c.activeReady ? 'on' : 'off'}" ${c.activeReady ? `data-active="${c.id}"` : ''} title="${esc(c.activeTip)}">${esc(c.activeLabel)}</span>` : ''}
+function zoneGroup(kind: 'equip' | 'status', cells: FieldCellVM[], slots: number, seat: SeatVM): string {
+  const n = Math.max(slots, cells.length);
+  const empties = Array.from({ length: Math.max(0, n - cells.length) }, (_, i) => emptySlot(kind, cells.length + i)).join('');
+  const label = kind === 'equip' ? '装备区' : '状态区';
+  const count = `${cells.length}`;
+  return `<div class="zgroup ${kind}">
+    <div class="zcap"><span>${label}</span><i>${count}</i></div>
+    <div class="zgrid" style="--slots:${n}" aria-label="${esc(seat.side)}${label}">${cells.map(fieldCell).join('')}${empties}</div>
   </div>`;
 }
 
-function fieldRow(seat: SeatVM, equip: FieldCellVM[], status: FieldCellVM[]): string {
-  const pad = (cells: FieldCellVM[], n: number): string =>
-    cells.map(fieldCell).join('') +
-    Array.from({ length: Math.max(0, n - cells.length) }, () => '<div class="fcell emptycell"><i></i></div>').join('');
-  return `<div class="fgrid">
-    <div class="fzonegrid fzone-equip" aria-label="${esc(seat.side)}装备区">${pad(equip, 5)}</div>
-    <div class="fdivider" aria-hidden="true"><span>装</span><i></i><span>态</span></div>
-    <div class="fzonegrid fzone-status" aria-label="${esc(seat.side)}状态区">${pad(status, 5)}</div>
+function zonesHtml(seat: SeatVM, equip: FieldCellVM[], status: FieldCellVM[]): string {
+  return `<div class="zones">${zoneGroup('equip', equip, seat.equipSlots, seat)}${zoneGroup('status', status, seat.statusSlots, seat)}</div>`;
+}
+
+/** 资源区：牌堆 / 牌河 / 墓地 / 除外 / 手牌。牌河与墓地、除外是入口按钮。 */
+function pilesHtml(seat: SeatVM, vm: DuelVM): string {
+  const own = seat.isMe;
+  const grave = own ? vm.status.grave : vm.status.oppGrave;
+  const banish = own ? vm.status.banished : vm.status.oppBanished;
+  const graveHot = own && vm.status.graveHot;
+  return `<div class="piles" aria-label="${esc(seat.side)}资源">
+    <div class="pile deck" title="牌堆剩余 ${seat.deckCount} 张"><span class="pstack" aria-hidden="true"><i></i><i></i><i></i></span><b>${seat.deckCount}</b><em>牌堆</em></div>
+    <button type="button" class="pile link${seat.riverHot ? ' hot' : ''}" data-z="river" data-zp="${seat.p}" title="${own ? '我方牌河：点击查看' : '对方牌河：仅公开数量'}"><b>${seat.riverCount}</b><em>牌河</em>${seat.riverBadge ? `<s>${esc(seat.riverBadge)}</s>` : ''}</button>
+    <button type="button" class="pile link${graveHot ? ' hot' : ''}" data-z="grave" data-zp="${seat.p}" title="${own ? '我方墓地：余烬可从这里发动' : '对方墓地（公开）'}"><b>${grave}</b><em>墓地</em>${graveHot ? '<s>可发动</s>' : ''}</button>
+    <button type="button" class="pile link" data-z="banished" data-zp="${seat.p}" title="${own ? '我方除外区' : '对方除外区（公开）'}"><b>${banish}</b><em>除外</em></button>
+    <div class="pile hand" title="${own ? '手牌' : '对手手牌（保密）'}"><b>${seat.handCount}</b><em>${own ? '手牌' : '手牌·保密'}</em></div>
+  </div>`;
+}
+
+function laneHtml(seat: SeatVM, cells: { equip: FieldCellVM[]; status: FieldCellVM[] }, vm: DuelVM): string {
+  return `<section class="lane ${seat.isMe ? 'me' : 'opp'}${seat.active ? ' active' : ''}" aria-label="${esc(seat.side)}半场">
+    ${heroPanel(seat)}
+    ${zonesHtml(seat, cells.equip, cells.status)}
+    ${pilesHtml(seat, vm)}
+  </section>`;
+}
+
+function axisHtml(vm: DuelVM): string {
+  return `<div class="axis" aria-label="回合与阶段">
+    <span class="axis-line" aria-hidden="true"></span>
+    <div class="axis-medal"><b>第 ${vm.turn} 回合</b><i>${esc(vm.phase)}</i></div>
+    <span class="axis-prio${vm.active === vm.me ? ' mine' : ''}"><i></i>${esc(vm.priority)}</span>
+  </div>`;
+}
+
+function fieldCell(c: FieldCellVM): string {
+  return `<div class="fcell fslot filled type-${c.category} ${c.subClass}${c.juezhiReady ? ' juezhi-ready' : ''}" data-fieldcard="${c.id}" title="${esc(c.tip)}">
+    ${c.art}
+    <span class="fseal">${esc(c.seal)}</span>
+    <span class="fname">${esc(c.name)}</span>
+    <span class="fstats">${esc(c.stat)}</span>
+    ${c.activeLabel ? `<span class="act ${c.activeReady ? 'on' : 'off'}" ${c.activeReady ? `data-active="${c.id}"` : ''} title="${esc(c.activeTip)}">${esc(c.activeLabel)}</span>` : ''}
   </div>`;
 }
 
@@ -181,11 +216,17 @@ function dockHtml(vm: DuelVM): string {
 
   parts.push(`<div class="docktools">
     <div class="dtzones">
+      <button class="dtzone${vm.mySeat.riverHot ? ' hot' : ''}" data-z="river" data-zp="${vm.me}" title="我方牌河：点击查看">
+        <span class="dzi">${ICON.river}</span><b>${vm.mySeat.riverCount}</b><i>牌河</i>
+      </button>
       <button class="dtzone${vm.status.graveHot ? ' hot' : ''}" data-z="grave" data-zp="${vm.me}" title="我方墓地：余烬可从这里发动">
         <span class="dzi">${ICON.grave}</span><b>${vm.status.grave}</b><i>墓地</i>${vm.status.graveHot ? '<span class="zbadge">可发动</span>' : ''}
       </button>
       <button class="dtzone" data-z="banished" data-zp="${vm.me}" title="我方除外区">
         <span class="dzi">${ICON.banish}</span><b>${vm.status.banished}</b><i>除外</i>
+      </button>
+      <button class="dtzone dim" data-z="river" data-zp="${vm.opp}" title="对方牌河：仅公开数量">
+        <span class="dzi">${ICON.river}</span><b>${vm.oppSeat.riverCount}</b><i>对河</i>
       </button>
       <button class="dtzone dim" data-z="grave" data-zp="${vm.opp}" title="对方墓地（公开）">
         <span class="dzi">${ICON.grave}</span><b>${vm.status.oppGrave}</b><i>对墓</i>
@@ -249,10 +290,9 @@ function sidebarHtml(vm: DuelVM): string {
  * `#atk/#end/#pass/#reson-go/#reson-pass/#timing/#rules/#logtab/#log/#gohome`。
  */
 export function composeDuel(vm: DuelVM): DuelLayout {
-  const shell = `<div class="duel" data-ui="v2">
+  const shell = `<div class="duel" data-ui="v3">
     <header class="k-top" data-region="top"></header>
     <div class="k-body">
-      <aside class="rail-left" data-region="seats" aria-label="双方档案"></aside>
       <main class="stage" data-region="stage" aria-label="战场"></main>
       <aside class="lograil${vm.logOpen ? ' open' : ''}" data-region="sidebar" aria-label="战报"></aside>
     </div>
@@ -267,24 +307,21 @@ export function composeDuel(vm: DuelVM): DuelLayout {
       <span class="k-turn-prio${vm.active === vm.me ? ' mine' : ''}"><i></i>${esc(vm.priority)}</span>
     </div>
     <div class="k-tools">
-      <div class="k-river-mini">
-        <button type="button" class="river-mini" data-z="river" data-zp="${vm.opp}" title="对方牌河">对河<b>${vm.oppSeat.riverCount}</b></button>
-        <button type="button" class="river-mini" data-z="river" data-zp="${vm.me}" title="我方牌河">我河<b>${vm.mySeat.riverCount}</b></button>
+      <div class="k-deckmini" aria-label="手牌与牌堆">
+        <span title="手牌">手<b>${vm.mySeat.handCount}</b></span>
+        <span title="我方牌堆">堆<b>${vm.mySeat.deckCount}</b></span>
+        <span title="对方牌堆">敌堆<b>${vm.oppSeat.deckCount}</b></span>
       </div>
       <button type="button" class="k-iconbtn" id="rules" title="随时查阅规则与词条">${ICON.rules}</button>
       <button type="button" class="k-iconbtn" id="timing" title="时点模式：自动 / 手动 / 关闭">${ICON.timing}<span>${vm.timingMode === 'auto' ? '自动' : vm.timingMode === 'manual' ? '手动' : '关闭'}</span></button>
       <button type="button" class="k-iconbtn${vm.logOpen ? ' on' : ''}" id="logtab" title="战报">${ICON.log}<span>战报</span></button>
     </div>`;
 
-  const seats = `${seatPanel(vm.oppSeat)}<div class="river-rail">${riverBtn(vm.oppSeat)}${riverBtn(vm.mySeat)}</div>${seatPanel(vm.mySeat)}`;
-
-  const stage = `<div class="opp-hand" aria-label="对手手牌 ${vm.oppSeat.handCount} 张，内容保密">
-      <span class="opp-hand-fan">${Array.from({ length: vm.oppHandBacks }, () => '<i></i>').join('')}</span>
-      <span class="opp-hand-count">手牌 <b>${vm.oppSeat.handCount}</b> · 保密</span>
-    </div>
-    <section class="field opponent" aria-label="对方场地">${fieldRow(vm.oppSeat, vm.field[0].equip, vm.field[0].status)}</section>
-    <div class="vssplit" aria-hidden="true"><i></i><span>对 峙</span><i></i></div>
-    <section class="field own" aria-label="我方场地">${fieldRow(vm.mySeat, vm.field[1].equip, vm.field[1].status)}</section>`;
+  const stage = `<div class="board">
+    ${laneHtml(vm.oppSeat, vm.field[0], vm)}
+    ${axisHtml(vm)}
+    ${laneHtml(vm.mySeat, vm.field[1], vm)}
+  </div>`;
 
   const gameover =
     vm.gameOver != null
@@ -298,6 +335,6 @@ export function composeDuel(vm: DuelVM): DuelLayout {
 
   return {
     shell,
-    regions: { top, seats, stage, sidebar: sidebarHtml(vm), dock: dockHtml(vm), gameover },
+    regions: { top, seats: '', stage, sidebar: sidebarHtml(vm), dock: dockHtml(vm), gameover },
   };
 }

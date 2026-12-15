@@ -1,0 +1,365 @@
+/* ============================================================
+   对局 v3「扇面战盘」：角色卡在左、10 格场地居中、资源在右
+   - 每个半场：装备区（上排 1 武 + 宝具槽） / 状态区（下排 5 格）
+   - 槽位数量来自 core：weapon 1 + treasureSlots（默认 3 / 鲁班 5）
+   - 只使用项目自有卡图与 CSS 纹理，不引入外部美术
+   ============================================================ */
+
+.duel {
+  --card-h: 128px;
+  grid-template-rows: 50px minmax(0, 1fr) 158px;
+}
+.k-body {
+  grid-template-columns: minmax(0, 1fr) 286px;
+  gap: 8px;
+  padding: 8px 10px 0;
+}
+.stage {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+.stage::after { display: none; }
+
+/* ---------------------------------------------------------- 盘面 */
+.board {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 34px minmax(0, 1fr);
+  gap: 4px;
+  height: 100%;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(64% 86% at 50% 50%, rgba(217, 180, 106, .06), transparent 62%),
+    repeating-conic-gradient(from -90deg at 50% 50%, rgba(217, 180, 106, .032) 0deg 1deg, transparent 1deg 13deg),
+    linear-gradient(180deg, rgba(10, 18, 30, .66), rgba(6, 11, 19, .84));
+  overflow: hidden;
+}
+.board::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(48vw, 480px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(217, 180, 106, .09);
+  box-shadow:
+    0 0 0 46px rgba(217, 180, 106, .018),
+    0 0 0 92px rgba(217, 180, 106, .012),
+    inset 0 0 90px rgba(217, 180, 106, .04);
+  pointer-events: none;
+}
+
+.lane {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr) 116px;
+  gap: 10px;
+  min-height: 0;
+  align-items: stretch;
+}
+
+/* ---------------------------------------------------------- 角色卡 */
+.hero-panel {
+  align-self: center;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 9px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(22, 34, 52, .92), rgba(10, 17, 28, .94));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
+}
+.hero-panel.me { border-color: rgba(88, 183, 166, .24); }
+.hero-panel.active {
+  border-color: rgba(217, 180, 106, .46);
+  box-shadow: 0 0 0 1px rgba(217, 180, 106, .12), inset 0 0 26px rgba(217, 180, 106, .05);
+}
+.hp-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.hero-panel .pavatar { width: 42px; height: 42px; }
+.hp-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.hp-side {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  letter-spacing: .14em;
+  color: var(--faint);
+}
+.hp-side .tag { display: inline-flex; }
+.hp-hero {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  color: #f0e4c8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hp-hp { font-family: var(--font-num); font-size: 12px; color: var(--dim); }
+.hp-hp b { font-size: 23px; color: var(--jade); line-height: 1; }
+.hero-panel.low .hp-hp b { color: var(--vermilion); }
+.hp-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .07);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.hp-bar .hpfill,
+.hp-bar > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4aa899, #7fd6c4);
+  box-shadow: 0 0 10px rgba(88, 183, 166, .35);
+}
+.hp-bar.low > i { background: linear-gradient(90deg, #a8442f, #d2725c); }
+.hp-bar s {
+  position: absolute;
+  right: 3px;
+  top: -1px;
+  font-size: 8px;
+  color: #cfe9ff;
+  text-decoration: none;
+  line-height: 10px;
+}
+.hp-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.hp-energy { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--dim); }
+.hp-energy b { font-family: var(--font-num); font-size: 12px; color: var(--jade); }
+.pips { display: inline-flex; gap: 2px; }
+.pips i {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: 1px solid rgba(88, 183, 166, .38);
+  background: transparent;
+}
+.pips i.on { background: var(--jade); box-shadow: 0 0 6px rgba(88, 183, 166, .5); }
+.pips i.over { border-color: rgba(217, 180, 106, .6); background: var(--gold); }
+.hp-atk { display: inline-flex; align-items: center; gap: 2px; color: var(--dim); }
+.hp-atk svg { width: 12px; height: 12px; color: var(--vermilion); }
+.hp-atk b { font-family: var(--font-num); font-size: 13px; color: var(--text); }
+.hp-meta .tiers { display: inline-flex; gap: 3px; }
+.hp-sub { display: flex; gap: 9px; font-size: 9px; color: var(--faint); letter-spacing: .06em; }
+.hp-sub b { font-family: var(--font-num); font-size: 11px; color: var(--text-2); }
+.hp-skills { display: flex; gap: 4px; margin-top: auto; }
+.hp-skills .heroskill { flex: 1; min-height: 32px; font-size: 10px; }
+.hp-skills .bempty { font-size: 9px; color: var(--faint); }
+.hp-badges { display: flex; gap: 3px; flex-wrap: wrap; }
+.hp-badge {
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  font-size: 8px;
+  line-height: 14px;
+  color: var(--dim);
+}
+.hp-badge.bad { border-color: rgba(201, 85, 63, .4); color: #eda294; }
+
+/* ---------------------------------------------------------- 场地：上排装备 / 下排状态 */
+.zones {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+}
+.zgroup {
+  display: grid;
+  grid-template-rows: 12px minmax(0, 1fr);
+  gap: 2px;
+  min-height: 0;
+}
+.zcap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(100%, 520px);
+  margin: 0 auto;
+  padding: 0 2px;
+  gap: 6px;
+  justify-content: flex-start;
+  font-size: 9px;
+  line-height: 12px;
+  letter-spacing: .16em;
+  color: rgba(148, 163, 196, .58);
+}
+.zcap i { font-style: normal; font-family: var(--font-num); font-size: 9px; letter-spacing: 0; color: var(--faint); }
+.zgroup.status .zcap span { color: rgba(88, 183, 166, .62); }
+.zgrid {
+  display: grid;
+  grid-template-columns: repeat(var(--slots), minmax(0, 100px));
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.zgrid::-webkit-scrollbar { display: none; }
+
+.fslot.filled {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  min-height: 0;
+}
+.fslot.filled .cimg { object-position: center top; }
+.fslot.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  border: 1px dashed rgba(148, 163, 196, .24);
+  background:
+    radial-gradient(circle at 50% 60%, rgba(148, 163, 196, .07), transparent 64%),
+    rgba(10, 18, 30, .24);
+  color: rgba(148, 163, 196, .46);
+  opacity: .92;
+}
+.fslot.empty i {
+  font-style: normal;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  line-height: 1;
+}
+.fslot.empty.weapon { border-color: rgba(217, 180, 106, .2); color: rgba(217, 180, 106, .34); }
+.zgroup.status .fslot.empty { border-color: rgba(88, 183, 166, .18); color: rgba(88, 183, 166, .32); }
+
+/* ---------------------------------------------------------- 资源区 */
+.piles { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.pile {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .02);
+  color: var(--dim);
+  text-align: left;
+}
+.pile b { font-family: var(--font-num); font-size: 17px; font-weight: 500; color: var(--text); line-height: 1; }
+.pile em { font-style: normal; font-size: 9px; color: var(--faint); letter-spacing: .08em; }
+.pile.deck b { color: var(--gold); }
+.pile.hand { opacity: .92; }
+.pile.link { cursor: pointer; transition: border-color var(--dur), background var(--dur); }
+.pile.link:hover { border-color: var(--line-2); background: rgba(255, 255, 255, .04); }
+.pile.hot { border-color: rgba(217, 180, 106, .52); background: rgba(52, 42, 18, .42); }
+.pile.hot b { color: var(--gold); }
+.pile s {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  text-decoration: none;
+  font-size: 7px;
+  color: var(--gold);
+  opacity: .9;
+}
+.pstack { position: relative; width: 18px; height: 24px; flex: 0 0 auto; }
+.pstack i {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  border: 1px solid rgba(214, 184, 128, .26);
+  background: linear-gradient(180deg, #1c2b40, #0b1420);
+}
+.pstack i:nth-child(2) { transform: translate(2px, -2px); opacity: .65; }
+.pstack i:nth-child(3) { transform: translate(4px, -4px); opacity: .35; }
+
+/* ---------------------------------------------------------- 中轴 */
+.axis {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+}
+.axis-line {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line-2) 18%, rgba(217, 180, 106, .3) 50%, var(--line-2) 82%, transparent);
+}
+.axis-medal {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 180, 106, .3);
+  background: rgba(7, 12, 20, .94);
+  box-shadow: 0 0 26px rgba(217, 180, 106, .1), inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+.axis-medal::before,
+.axis-medal::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  transform: rotate(45deg);
+  background: var(--gold-2);
+  opacity: .6;
+  align-self: center;
+}
+.axis-medal b {
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .14em;
+  color: var(--gold);
+}
+.axis-medal i { font-style: normal; font-size: 10px; color: var(--dim); letter-spacing: .08em; }
+.axis-prio {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  letter-spacing: .08em;
+  color: var(--faint);
+}
+.axis-prio i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
+.axis-prio.mine { color: var(--jade); }
+.axis-prio.mine i { background: var(--jade); box-shadow: 0 0 8px var(--jade); }
+
+/* ---------------------------------------------------------- 坞：三列区域入口 */
+.dtzones { grid-template-columns: repeat(3, minmax(56px, 1fr)); }
+
+.fslot.filled .fname {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 15px;
+  padding: 0 3px;
+  font-size: 8px;
+  line-height: 12px;
+  color: #e9ddc2;
+  background: linear-gradient(180deg, transparent, rgba(5, 9, 15, .86));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* 牌堆数字已移到两侧资源区，战报栏不再重复 */
+.k-decks { display: none; }

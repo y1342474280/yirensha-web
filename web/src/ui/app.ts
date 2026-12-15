@@ -793,6 +793,17 @@ export class UI {
     }
 
     if (bind('stage')) {
+      // 场上资源入口（牌河 / 墓地 / 除外）与英雄技能
+      this.root.querySelectorAll<HTMLElement>('.board [data-z]').forEach((el) => {
+        el.onclick = () =>
+          this.openZoneViewer(
+            Number(el.dataset.zp) as PlayerId,
+            el.dataset.z as 'river' | 'grave' | 'banished',
+          );
+      });
+      this.root.querySelectorAll<HTMLElement>('.board [data-heroskill]').forEach((el) => {
+        el.onclick = () => void this.onHeroSkill(el.dataset.heroskill!);
+      });
       // 场上格子点击：悬浮完整卡图（「发动」按钮走 data-active 分支）
       this.root.querySelectorAll<HTMLElement>('[data-fieldcard]').forEach((el) => {
         el.onclick = () => {
