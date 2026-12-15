@@ -8387,6 +8387,28 @@ console.log('\n【P1 · 试点卡新旧行为逐字段对照】');
   }
 }
 
+console.log('\n【P1 · parity 快照稳定键】');
+{
+  // R6：cards 键必须是「卡名:区域:序号:控制者:counter:dur:atk」，不得回退到实例 id。
+  // 卡表增删会让 makeCard 分配的 id 整体位移，键里带 id 会让全部剧本假报差异。
+  const names = new Set(CARDS.map((c) => c.name));
+  const zones = new Set(['river', 'hand', 'field', 'grave', 'banished', 'chain']);
+  const all = PILOT_PARITY_BASELINE.flatMap((s) => s.cards.map((k) => ({ scenario: s.name, k })));
+  const malformed = all.filter(({ k }) => {
+    const p = k.split(':');
+    return p.length !== 7 || !names.has(p[0]) || !zones.has(p[1]) || !/^\d+$/.test(p[2]);
+  });
+  ok(
+    'baseline 的 cards 键全部为「卡名:区域:序号:…」，不含实例 id',
+    malformed.length === 0,
+    malformed.map((x) => `${x.scenario}: ${x.k}`).slice(0, 5).join('；'),
+  );
+  const dup = PILOT_PARITY_BASELINE.flatMap((s) =>
+    s.cards.filter((k, i) => s.cards.indexOf(k) !== i).map((k) => `${s.name}: ${k}`),
+  );
+  ok('同一剧本内 cards 稳定键唯一', dup.length === 0, dup.slice(0, 5).join('；'));
+}
+
 // ================================================================ 结果
 
 console.log(`\n${'='.repeat(50)}`);

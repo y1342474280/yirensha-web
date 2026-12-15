@@ -31,7 +31,14 @@ export interface ScenarioSnap {
   energy: [number, number];
   hand: [number, number];
   deck: [number, number];
-  /** 不在牌堆里的卡（id:卡名:区域:控制者:counter:dur:atk），按 id 排序 */
+  /**
+   * 不在牌堆里的卡（卡名:区域:序号:控制者:counter:dur:atk），按字符串排序。
+   *
+   * 序号在同一「卡名 + 区域」内编号 —— 刻意**不用实例 id**：
+   * 卡表增删会让 `st.makeCard` 分配的 id 整体位移，旧口径会把 10 条
+   * 对照全部报成差异（其实是同一行为）。改成稳定键后，加卡不会影响
+   * 已有剧本的对照；同名的多张牌靠序号区分。
+   */
   cards: string[];
   /** 伤害目标询问轨迹（标题 + 预估伤害） */
   targetAsked: { title: string; damage?: number }[];
@@ -121,19 +128,50 @@ function mint(eng: Engine, p: PlayerId, name: string): CardId {
 
 function snap(name: string, eng: Engine, io: SnapIO): ScenarioSnap {
   const st = eng.st;
+  /*
+   * 稳定键：卡名:区域:序号。
+   *
+   * 序号在「卡名 + 区域」分组内按 controller/counter/dur/atk 排序后编号，
+   * 最后一行里的 id 只是完全同值时的兜底 —— 此时输出字符串本来就相同，
+   * 所以快照不依赖实例 id，卡表增删不会让整批对照位移。
+   */
+  const rows = st.cards
+    .filter((c) => c.zone !== 'deck')
+    .map((c) => ({
+      id: c.id,
+      name: st.name(c.id),
+      zone: c.zone,
+      controller: c.controller,
+      counter: c.counter,
+      dur: c.dur,
+      atk: c.atk,
+    }))
+    .sort(
+      (a, b) =>
+        (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
+        (a.zone < b.zone ? -1 : a.zone > b.zone ? 1 : 0) ||
+        a.controller - b.controller ||
+        a.counter - b.counter ||
+        a.dur - b.dur ||
+        a.atk - b.atk ||
+        a.id - b.id,
+    );
+  const seq = new Map<string, number>();
+  const cards = rows
+    .map((r) => {
+      const group = `${r.name}:${r.zone}`;
+      const n = (seq.get(group) ?? 0) + 1;
+      seq.set(group, n);
+      return `${group}:${n}:${r.controller}:${r.counter}:${r.dur}:${r.atk}`;
+    })
+    .sort();
   return {
     name,
     hp: [st.p[0].hp, st.p[1].hp],
     energy: [st.p[0].energy, st.p[1].energy],
     hand: [st.p[0].hand.length, st.p[1].hand.length],
     deck: [st.p[0].deck.length, st.p[1].deck.length],
-    cards: st.cards
-      .filter((c) => c.zone !== 'deck')
-      .map(
-        (c) =>
-          `${c.id}:${st.name(c.id)}:${c.zone}:${c.controller}:${c.counter}:${c.dur}:${c.atk}`,
-      )
-      .sort(),
+    cards,
     targetAsked: io.targetAsked,
     pickAsked: io.pickAsked,
     log: [...st.log],
