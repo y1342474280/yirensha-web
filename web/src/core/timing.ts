@@ -17,6 +17,7 @@
 import { GameState } from './state';
 import { ChainLink, PlayerId } from './types';
 import { hasBanWaiver } from './bans';
+import { MODULE_TIMING } from './cards';
 
 /**
  * 时点（Timing Point）。
@@ -317,7 +318,8 @@ export function effectKindsFor(name: string, negateTarget: number | null): ('neg
 }
 
 /** 卡名 → 时机。表里没有的卡默认"随时可主动打出"。 */
-export const TIMING: Record<string, Timing> = {
+/** 【适配器】旧时点表 —— 未迁移的卡继续住在这里 */
+const LEGACY_TIMING: Record<string, Timing> = {
   神风: {
     proactive: false,
     why: '只能在对方使用法术牌时发动',
@@ -398,7 +400,7 @@ export const TIMING: Record<string, Timing> = {
     at: (_s, p, pt, c) => pt === 'damage' && c.actor === p && c.detail?.kind === 'attack',
   },
   // 「受到伤害才能发动」
-  无畏: { proactive: false, why: '只能在受到伤害时发动', at: (_s, p, pt, c) => pt === 'damage' && c.actor === p },
+  // 无畏已迁至 cards/pilot/wuwei.ts（timing.profile）
   /*
    * 【慈悲渡魂灵刃】压轴/瞬发："对方回合自己受到伤害时，这张装备牌可以在对面回合装备"。
    *
@@ -484,6 +486,9 @@ export const TIMING: Record<string, Timing> = {
     at: (_s, p, pt, c) => (pt === 'attack' || pt === 'attacked') && c.actor !== p,
   },
 };
+
+/** 时点总表 = 旧表 + 卡模块（模块优先） */
+export const TIMING: Record<string, Timing> = { ...LEGACY_TIMING, ...MODULE_TIMING };
 
 /**
  * 这个时点能不能发动这张卡（只看时点，不看费用/等阶/对象）。

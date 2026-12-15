@@ -20,6 +20,7 @@
  *   只有"没有对象 = 整张卡白打"的才设。
  */
 
+import { MODULE_REQUIREMENTS } from './cards';
 import { GameState } from './state';
 import { CardId, PlayerId } from './types';
 
@@ -74,7 +75,8 @@ const equipOnField = (st: GameState, p: PlayerId): CardId[] =>
  * 卡名 → 前置条件。表里没有的卡默认无前置要求。
  * 新增卡时如果卡面写着"指定/选择...一张"，一定要在这里登记。
  */
-export const REQUIREMENTS: Record<string, Requirement> = {
+/** 【适配器】旧前置条件表 —— 未迁移的卡继续住在这里 */
+const LEGACY_REQUIREMENTS: Record<string, Requirement> = {
   // ---- 法术 ----
 
   /** 【无限武装】「禁制：套牌内有 6 种不同的装备」 */
@@ -98,11 +100,7 @@ export const REQUIREMENTS: Record<string, Requirement> = {
   /** 「指定自己墓地最多三张牌加入牌组，洗牌并抽一」 */
   流风回雪: (st, p) => (st.p[p].grave.length > 0 ? OK : no('自己墓地没有牌')),
 
-  /** 「将一张【星陨】从牌堆/墓地加入手牌」 */
-  星尘祈愿: (st, p) =>
-    [...st.p[p].deck, ...st.p[p].grave].some((c) => st.name(c) === '星陨')
-      ? OK
-      : no('牌堆与墓地都没有【星陨】'),
+  /** 星尘祈愿已迁至 cards/pilot/xingchenqiyuan.ts（requirement） */
 
   /** 「选择对手两张手牌和自己一张手牌进行交换」 */
   偷梁换柱: (st, p) => {
@@ -287,6 +285,12 @@ export const REQUIREMENTS: Record<string, Requirement> = {
     const n = st.p[opp].hand.length + st.p[opp].field.length;
     return n > 0 ? OK : no('对手没有可指定的牌（手牌与场上都是空的）');
   },
+};
+
+/** 前置条件总表 = 旧表 + 卡模块（模块优先） */
+export const REQUIREMENTS: Record<string, Requirement> = {
+  ...LEGACY_REQUIREMENTS,
+  ...MODULE_REQUIREMENTS,
 };
 
 /** 查这张卡的前置条件（没有登记 = 无要求） */

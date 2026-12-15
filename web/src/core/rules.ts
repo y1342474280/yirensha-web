@@ -17,6 +17,7 @@
 
 import { CARDS } from '../../data/cards';
 import { dealDamage, grantArmor, healPlayer } from './combat';
+import { invokeAttackPassives, moduleDamagePreview, modulePreDeclaredDamage } from './cards/hooks';
 import { banStatus, hasBanWaiver } from './bans';
 import { ACTIVES, EFFECTS, PREVENTS, TRIGGERS, damageTargets, resolveDamageTarget, recomputeAuras } from './effects';
 import { ongoingTurnEnd, ongoingTurnStart, rollFortune, scry } from './fortune';
@@ -653,7 +654,8 @@ class Resonance {
  * 以及是否造成伤害需等结算才能确定的条件效果。
  */
 const PRE_DECLARED_DAMAGE: ReadonlySet<string> = new Set([
-  '星陨', '惊风刃', '损魂烧命', '风卷残云', '卸甲强袭', '烬火燎原',
+  // 星陨已迁入卡模块（main.preDeclaredDamage），由 cards/hooks 汇总
+  '惊风刃', '损魂烧命', '风卷残云', '卸甲强袭', '烬火燎原',
   '狐火', '轻雷落', '浮光掠影', '斛量灾', '飞星传恨', '出千', '剔骨',
   '馈赠', '饮民血', '以守为攻', '折光逆剑', '乌从欲', '枯荣乙木神光',
   '焚心断念', '万法归流·恨江去', '香俱沉', '靖平敕', '炎龙纵',
@@ -1827,8 +1829,8 @@ export class Engine {
     ]);
     const negateAtPoint = opts?.window != null && NEGATE_BY_POINT.has(name) && st.chain.length > 0 ? st.chain[st.chain.length - 1].id : null;
     let target = opts?.target ?? null;
-    if (target == null && PRE_DECLARED_DAMAGE.has(name)) {
-      const damagePreview = name === "星陨" ? 6 + st.cards[card].counter : undefined;
+    if (target == null && (PRE_DECLARED_DAMAGE.has(name) || modulePreDeclaredDamage(name))) {
+      const damagePreview = moduleDamagePreview(st, name, card);
       target = await resolveDamageTarget(st, this.io, p, null, `【${name}】选择伤害目标`, damagePreview);
     }
     // R-46：在本牌入栈/结算前冻结最近三次实际打出的牌（含双方）。
@@ -3109,9 +3111,8 @@ P${p} ${w != null ? `用【${st.name(w)}】` : `以【${st.p[p].hero}】本体`}
       st.say(`【清且苦】攻击后恢复 1 点灵能 → ${st.p[attacker].energy}`);
     }
     if (w == null) return;
-    if (wNames.includes("饮血剑") && res.dealt > 0) {
-      healPlayer(st, attacker, Math.floor(res.dealt * 0.5));
-    }
+    // 攻击后被动（原 `wNames.includes("饮血剑")` 特判已迁入 cards/pilot/yinxuejian.ts）
+    invokeAttackPassives({ st, attacker, weapon: w, weaponNames: wNames, dealt: res.dealt, target: t });
     if (wNames.includes("干将") && res.dealt > 0) {
       const victim = other(attacker);
       const before = st.p[victim].maxHp;

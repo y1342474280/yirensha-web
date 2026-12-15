@@ -7,6 +7,8 @@
     "build": "node tools/opt_hero_art.mjs && node tools/gen_hero_art.mjs && esbuild src/main.ts --bundle --format=iife --target=es2020 --outfile=dist/bundle.js",
     "build:worker": "npm run build && node tools/gen_assets.mjs && esbuild src/worker/index.ts --bundle --format=esm --target=es2022 --outfile=dist/worker.js",
     "cards": "python tools/gen_cards.py",
+    "cards:clauses": "node tools/gen_card_clauses.mjs",
+    "parity:rec": "node tools/gen_pilot_parity.mjs",
     "test": "esbuild tests/run.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/test.mjs && node dist/test.mjs",
     "test:net": "esbuild tests/net.test.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/nettest.mjs && node dist/nettest.mjs",
     "stress": "esbuild tests/stress.ts --bundle --format=esm --platform=node --target=node18 --outfile=dist/stress.mjs && node dist/stress.mjs",

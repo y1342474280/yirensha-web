@@ -11,6 +11,7 @@
  */
 
 import { BY_NAME, CARDS, CardDef } from '../../data/cards';
+import { runLeaveHooks } from './cards/hooks';
 
 /**
  * 运行时卡定义（不在卡表 CSV 池里，不计入 inventory/stress 审计）。
@@ -1687,11 +1688,8 @@ export class GameState {
      * 与屯田同一个位置、同一个道理 —— 离场那一刻顺手结算，不写时点。
      */
     if (dest === 'grave') {
-      // 【伤心奇花】"这张牌被破坏送去墓地的场合，抽 2 张牌"
-      if (this.name(card) === '伤心奇花' && c.zone === 'field') {
-        this.say('【伤心奇花】从场上被破坏送去墓地，抽 2 张牌');
-        this.draw(c.owner, 2);
-      }
+      // 卡模块声明的离场触发（原「伤心奇花」卡名分支；新卡在 cards/pilot/ 里声明）
+      runLeaveHooks({ st: this, card, owner: c.owner, from: c.zone, to: dest, byUse: c.byUse });
       // 【朽木】"这张牌不是从牌堆送去墓地的场合，抽一张牌"
       if (this.name(card) === '朽木' && c.zone !== 'deck') {
         this.say('【朽木】不是从牌堆送去墓地，抽 1 张牌');
