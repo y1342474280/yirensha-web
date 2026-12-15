@@ -60,11 +60,24 @@ export const xingChenQiYuan = defineCard({
 
   resonance: {
     on: ['spellCast'],
-    when: (st, p, ctx) => ctx.actor === p && ctx.detail?.name === '星陨' && !st.xingchenUsed,
+    when: (st, p, ctx) =>
+      ctx.actor === p && ctx.detail?.name === '星陨' && !st.xingchenUsedBy[p],
     prompt: '除外此牌，星陨造成的伤害永久 +4（一局一次）',
     async run(st, p, self, ctx) {
+      /*
+       * 卡面：「共鸣：星陨发动时，将此牌从牌河除外，星陨造成的伤害永久增加4，
+       * 这个效果一局一次。」
+       *
+       * "一局一次"按发动方记（`xingchenUsedBy[p]`）。同一次事件可能把同一方
+       * 牌河里的两张【星尘祈愿】一起叫醒 —— `when` 只在入队时判一次，所以
+       * 结算时必须再查：后一张不再加 4、也不除外（效果没成立就不付代价）。
+       */
+      if (st.xingchenUsedBy[p]) {
+        st.say('【共鸣·星尘祈愿】本局游戏此效果已发动过，本次不成立');
+        return;
+      }
       st.toBanished(self);
-      st.xingchenUsed = true; // 一局一次
+      st.xingchenUsedBy[p] = true; // 一局一次（每个发动方）
       const xy = ctx.detail?.card;
       if (xy != null && st.name(xy) === '星陨') {
         st.cards[xy].counter += 4;

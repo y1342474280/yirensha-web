@@ -22,7 +22,7 @@ export const zhuanZhuGe = defineCard({
         return;
       }
       const picked = await io.askPick(link.caster, {
-        title: '【转珠舸】选择两张状态牌交换位置',
+        title: '【转珠舸】选择两张状态牌交换位置（需敌我各一张）',
         cards: pool,
         labels: pool.map((c) => `P${st.cards[c].zoneOwner}【${st.name(c)}】`),
         min: 2,
@@ -30,10 +30,24 @@ export const zhuanZhuGe = defineCard({
         optional: false,
       });
       const [a, b] = picked.length >= 2 ? picked : pool.slice(0, 2);
+      if (a === b) return;
       const pa = st.cards[a].zoneOwner;
       const pb = st.cards[b].zoneOwner;
-      st.place(a, 'field', pb);
-      st.place(b, 'field', pa);
+      if (pa === pb) {
+        // 卡面写「敌我场上的两张」：同一方两张牌"换位置"没有可观察结果。
+        st.say(`【转珠舸】两张牌都在 P${pa} 场上，不是「敌我」各一张，效果不成立`);
+        return;
+      }
+      /*
+       * 交换位置 = 两张牌都**没有离开场上**（zone 仍是 field），只是控制权
+       * 互换，所以不跑 `onLeave`（那会把"状态消失"类效果误触发）。
+       *
+       * 但也不能像以前那样只改 `zoneOwner`：那绕开了入场钩子、槽位规则，
+       * 并且让【冰蟾毒息】这类"持续减益"留在原玩家身上。改走 `placeToField`
+       * 后，有效灵能上限等"按场上状态派生"的效果会随控制权重新计算。
+       */
+      st.placeToField(a, pb);
+      st.placeToField(b, pa);
       st.say(`【转珠舸】交换【${st.name(a)}】（→ P${pb}）与【${st.name(b)}】（→ P${pa}）`);
     },
   },

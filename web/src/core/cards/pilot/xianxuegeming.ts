@@ -22,7 +22,15 @@ export const xianXueGeMing = defineCard({
   main: {
     async run({ st, io, link }) {
       const p = link.caster;
-      if (st.playedThisTurn.length > 1) {
+      /*
+       * 卡面：「对自己造成5伤害再对对方造成10伤害，连击：自己免疫此伤害。」
+       * 连击 = 打出这张牌之前已经打出过别的牌（词条与解释）。
+       *
+       * 不能用 `playedThisTurn.length > 1`：它只统计**回合玩家**打出的牌，
+       * 非回合玩家作为响应打出时读到的是对手的出牌数。`st.comboBeforePush`
+       * 是 playCard 在压栈前记下的快照，与【炎龙纵】的速度判定同一口径。
+       */
+      if (st.comboBeforePush) {
         st.say('【鲜血革命】连击：免疫对自己的 5 点伤害');
       } else {
         await dealDamage(st, io, p, { kind: 'hero', player: p }, 5, {

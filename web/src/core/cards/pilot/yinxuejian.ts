@@ -31,7 +31,12 @@ export const yinXueJian = defineCard({
   ember: {
     on: [],
     free: true,
-    when: (st, p) => st.weaponOf(p) == null && st.p[p].hp > 8,
+    /*
+     * 卡面：「余烬：支付8生命从墓地装备这个武器」—— 只有"付得起"这一个门槛。
+     * 以前多加了"手上没有武器"，卡面没有这条：有武器时装备会按槽位替换
+     * （placeToField 的常规规则换掉旧武器），照常成立。
+     */
+    when: (st, p) => st.p[p].hp > 8,
     cost: '支付 8 生命',
     prompt: '支付 8 生命，从墓地装备此武器',
     async run(st, p, self) {
@@ -41,6 +46,7 @@ export const yinXueJian = defineCard({
       }
       st.p[p].hp -= 8;
       st.say(`【余烬·饮血剑】支付 8 生命 → ${st.p[p].hp} HP`);
+      // 有武器时按装备槽位规则替换（旧武器被替换破坏），卡面不禁止。
       st.placeToField(self, p);
       st.say(`【余烬·饮血剑】装备了【饮血剑】(${st.cards[self].atk}/${st.cards[self].dur})`);
     },

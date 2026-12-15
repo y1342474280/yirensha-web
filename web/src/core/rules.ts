@@ -1246,7 +1246,7 @@ export class Engine {
     if (st.p[p].nextTurnEnergyGain > 0) {
       st.gainEnergy(p, st.p[p].nextTurnEnergyGain);
       st.p[p].nextTurnEnergyGain = 0;
-      st.say(`下回合获得的灵能到账 → ${st.p[p].energy}/${st.p[p].energyMax}`);
+      st.say(`下回合获得的灵能到账 → ${st.p[p].energy}/${st.effectiveEnergyMax(p)}`);
     }
     if (st.p[p].nextTurnDraw > 0) {
       st.draw(p, st.p[p].nextTurnDraw);
@@ -1287,7 +1287,7 @@ export class Engine {
         }
       }
     }
-    st.say(`灵能回满 → ${st.p[p].energy}/${st.p[p].energyMax}`);
+    st.say(`灵能回满 → ${st.p[p].energy}/${st.effectiveEnergyMax(p)}`);
     const due = st.delayedToHand.filter((e) => e.p === p && e.atTurn <= st.turn);
     if (due.length > 0) {
       st.delayedToHand = st.delayedToHand.filter((e) => !due.includes(e));
@@ -1580,7 +1580,7 @@ export class Engine {
     st.p[p].energy = 0;
     if (st.fieldHas(p, "婆娑酒杯")) {
       st.refillEnergy(p);
-      st.say(`【婆娑酒杯】回合结束恢复所有灵能 → ${st.p[p].energy}/${st.p[p].energyMax}`);
+      st.say(`【婆娑酒杯】回合结束恢复所有灵能 → ${st.p[p].energy}/${st.effectiveEnergyMax(p)}`);
     }
     heroPostEnergy(this, p);
     const vulnForever = ([0, 1] as PlayerId[]).some(

@@ -137,6 +137,16 @@ export interface LeaveDef {
   run: (a: LeaveCtx) => void;
 }
 
+/** 上场上下文（原 `state.placeToField` 里的卡名分支） */
+export interface EnterFieldCtx {
+  st: GameState;
+  card: CardId;
+  /** 落到谁的场上 */
+  owner: PlayerId;
+  /** 上场前所在区域（`hand` = 从手牌打出） */
+  from: Zone;
+}
+
 /** 时点挂载：一张卡的"什么时候能发动/怎么发动"都收在这里 */
 export interface TimingMount {
   /** 原 `timing.ts` 的 `TIMING[卡名]` */
@@ -147,6 +157,14 @@ export interface TimingMount {
   prevent?: import('../effects').PreventDef;
   /** 原 `ACTIVES[卡名]`：装备主动技 */
   active?: import('../effects').ActiveDef;
+  /**
+   * 上场时（原 `state.placeToField` 的卡名分支）。
+   *
+   * 与 `trigger` 的分工：`trigger` 要求牌**已经在场上**等事件，而上场这一
+   * 瞬间它还没进场地；"装备时抽2张牌"这类卡面必须挂在这里，才能覆盖
+   * 手牌打出、【调杼柚】换上场等所有进场路径。
+   */
+  enterField?: (a: EnterFieldCtx) => void;
 }
 
 /** 一张卡的完整模块 */

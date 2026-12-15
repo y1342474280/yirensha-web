@@ -11,7 +11,7 @@
  */
 
 import { BY_NAME, CARDS, CardDef } from '../../data/cards';
-import { runLeaveHooks } from './cards/hooks';
+import { runEnterFieldHooks, runLeaveHooks } from './cards/hooks';
 
 /**
  * 运行时卡定义（不在卡表 CSV 池里，不计入 inventory/stress 审计）。
@@ -838,8 +838,14 @@ export class GameState {
    */
   vulnKeepTurn: number = -1;
 
-  /** 【共鸣·星尘祈愿】"星陨伤害永久 +4，一局一次"的已用标记 */
-  xingchenUsed: boolean = false;
+  /**
+   * 【共鸣·星尘祈愿】"星陨造成的伤害永久增加4，这个效果一局一次"的已用标记。
+   *
+   * 按**玩家**记，不是全局布尔：卡面限制的是"这个效果"（谁发动谁用掉），
+   * 不是"整局只有一张星尘祈愿能生效" —— 全局标记会把对手自己的共鸣也锁死。
+   * 同一方有两张同名卡时，第二张结算时再查一次，避免"各自触发 +4"。
+   */
+  xingchenUsedBy: [boolean, boolean] = [false, false];
 
   /**
    * 【炎龙纵】连击判据快照：playCard 在把本牌压入 playedThisTurn **之前**
@@ -1104,7 +1110,26 @@ export class GameState {
   }
 
   /**
-   * **恢复** N 点灵能 —— 截断到 energyMax，不满才涨（设计师 2026-10-20 裁定）。
+   * 场上状态牌带来的灵能上限**派生修正**（不写回 `p.energyMax`）。
+   *
+   * 【冰蟾毒息】「灵能上限减1」：减益状态住在谁的场上就扣谁的上限。
+   * 以前是发动时一次性改 `energyMax`，于是离场/耐久归零/被【转珠舸】换到
+   * 对面以后减益都不回收。改成按场上状态派生：上限 = 基础值 + 本函数，
+   * 状态在场上就生效、不在就不生效，天然随控制权转移。
+   *
+   * 只有真正"永久改变上限"的卡（【万里挑一·天灵根】）才写 `energyMax`。
+   */
+  energyMaxMod(p: PlayerId): number {
+    return -this.statusesOf(p).filter((c) => this.name(c) === '冰蟾毒息').length;
+  }
+
+  /** 有效灵能上限 = 基础上限 + 场上派生修正（钳到 0 以上） */
+  effectiveEnergyMax(p: PlayerId): number {
+    return Math.max(0, this.p[p].energyMax + this.energyMaxMod(p));
+  }
+
+  /**
+   * **恢复** N 点灵能 —— 截断到**有效**灵能上限，不满才涨（设计师 2026-10-20 裁定）。
    *
    * 卡面措辞是「恢复 N 点灵能 / 恢复所有灵能」时用这个
    * （观山听潮、节制、狂潮、婆娑酒杯、后手……）。
@@ -1112,12 +1137,12 @@ export class GameState {
    * 回合开始的「灵能回满」也是恢复语义 —— 上一回合超额攒的灵能到此为止。
    */
   restoreEnergy(p: PlayerId, n: number): void {
-    this.p[p].energy = Math.min(this.p[p].energyMax, this.p[p].energy + n);
+    this.p[p].energy = Math.min(this.effectiveEnergyMax(p), this.p[p].energy + n);
   }
 
   /** 回满灵能（回合开始 / 「恢复所有灵能」） */
   refillEnergy(p: PlayerId): void {
-    this.p[p].energy = this.p[p].energyMax;
+    this.p[p].energy = this.effectiveEnergyMax(p);
   }
   /**
    * 调试开关：允许打出"效果尚未实现"的卡。
@@ -1720,8 +1745,10 @@ export class GameState {
    */
   placeToField(card: CardId, p: PlayerId): void {
     if (card === undefined || card === null) return;
+    const maxBefore: [number, number] = [this.effectiveEnergyMax(0), this.effectiveEnergyMax(1)];
     // 【猴子捞月】“使用时持续回合 +1”：任何真正进场路径只消费一次。
     const inst = this.cards[card];
+    const fromZone = inst.zone;
     const durBonus = inst.durBonusOnUse ?? 0;
     if (durBonus > 0) {
       inst.dur += durBonus;
@@ -1816,6 +1843,26 @@ export class GameState {
           this.say(`【守成墨印·圆满】墓地里攻击力最低的【${this.name(lowest)}】加入手牌`);
         }
       }
+    }
+
+    // 卡模块的"上场时"钩子（卡面「装备时…」；原 placeToField 的卡名分支）。
+    // 场上→场上的调换（【调杼柚】/【转珠舸】）不算"上场"，不重复触发。
+    if (fromZone !== 'field') runEnterFieldHooks({ st: this, card, owner: p, from: fromZone });
+
+    /*
+     * 有效灵能上限被这张牌压低时（【冰蟾毒息】入场），从当前灵能里扣掉
+     * 被削掉的那一级容量。只在上限**变低**时扣，上限回升（状态离场）不回填。
+     *
+     * 不直接把灵能钳到新上限：「获得」可以攒出超额灵能（4/2 合法），
+     * 那部分不在上限之内，削上限不该把它一起清零 —— 只扣"原本在上限里的
+     * 那一级"。无关卡牌进场（上限没变）一律不动。
+     */
+    for (const q of [0, 1] as PlayerId[]) {
+      const now = this.effectiveEnergyMax(q);
+      const was = maxBefore[q];
+      if (now >= was) continue;
+      const excess = Math.max(0, this.p[q].energy - was);
+      this.p[q].energy = Math.min(this.p[q].energy, now + excess);
     }
   }
 

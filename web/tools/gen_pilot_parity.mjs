@@ -2,8 +2,11 @@
 /**
  * 生成 `tests/pilotParity.baseline.ts`（试点卡行为基线）。
  *
- * ⚠ 只在**改动实现之前**跑：它记录的是"当前代码的行为"。
- *   迁移完成后重跑会把新行为写成基线，对照就失去意义。
+ * ⚠ 只在两轮改动之间跑：它记录的是"当前代码的行为"。
+ *   - 迁移时：改动**之前**录，用来证明迁移没改行为；
+ *   - 语义修复时：改动**之后**重录，并在提交里逐条说明基线漂移是
+ *     哪条卡面语义带来的（例如"穷兵黩武 1,1,2,2 → 1,2,3"）。
+ *   无说明的重录会让对照失去意义。
  *
  * 用法（在 web/ 下）：npm run parity:rec
  */
@@ -30,10 +33,12 @@ const mod = await import('data:text/javascript;base64,' + Buffer.from(code).toSt
 const snaps = await mod.pilotSnapshots();
 
 const content = `/**
- * 试点卡行为基线（迁移前捕获）。
+ * 试点卡行为基线。
  *
- * ⚠ 生成物：由 \`npm run parity:rec\` 在**迁移前**的代码上生成，不要手改。
- * 迁移后 \`npm test\` 会逐字段比对 —— 任何差异都是行为变化，必须解释清楚。
+ * ⚠ 生成物：由 \`npm run parity:rec\` 生成，不要手改。
+ * 迁移轮次录一次（证明迁移未改行为）；之后每轮**语义修复**在修复后重录，
+ * 基线漂移必须在提交说明里逐条对应到卡面原文。
+ * \`npm test\` 会逐字段比对 —— 未解释的差异都是行为回归。
  */
 
 import type { ScenarioSnap } from './pilotParity';

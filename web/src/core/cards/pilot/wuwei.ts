@@ -42,10 +42,31 @@ export const wuWei = defineCard({
 
   ember: {
     on: ['damage'],
-    when: (st, p, ctx) => ctx.detail?.victim === p,
+    /*
+     * 卡面：「受到伤害时可以将此牌从墓地除外，支付4生命值，免疫该伤害」。
+     *
+     * 「支付 4 生命」要求付得起 —— 门槛与同卡手牌免疫窗口的 `hp > 4`、
+     * 【余烬·饮血剑】的 `hp > 8` 同一口径（付完不能是 0 或负数）。
+     *
+     * 注意时点：`damage` 事件发出时伤害**已经落账**，`st.p[p].hp` 是扣过血的值。
+     * 所以要用 `detail.amount` 还原受伤前的生命再判支付能力 —— 直接用当前 hp
+     * 会把「10 血挨 8 点」这种付得起的场合误判成付不起。
+     */
+    when: (st, p, ctx) => {
+      if (ctx.detail?.victim !== p) return false;
+      const taken = ctx.detail?.amount ?? 0;
+      return st.p[p].hp + taken > 4;
+    },
     cost: '此牌从墓地除外 + 支付 4 生命',
     prompt: '自己受到伤害 → 除外此牌、支付 4 生命，免疫该伤害',
     async run(st, p, self, ctx) {
+      const takenNow = ctx?.detail?.amount ?? 0;
+      if (st.p[p].hp + takenNow <= 4) {
+        // 事件排队期间生命又降过（例如另一张余烬先付了 4），这里再守一道：
+        // 付不起就不除外、不扣血，避免出现 hp<0 却不判负的状态。
+        st.say('【余烬·无畏】生命不足 5，无法支付 4 点生命，效果不成立');
+        return;
+      }
       st.toBanished(self);
       st.p[p].hp -= 4;
       st.say(`【余烬·无畏】除外自身，支付 4 生命 → ${st.p[p].hp} HP`);

@@ -1166,12 +1166,14 @@ export class UI {
    */
   private energyHtml(p: PlayerId): string {
     const ps = this.st.p[p];
-    const max = Math.max(1, ps.energyMax);
+    // 有效上限 = 基础上限 + 场上派生减益（【冰蟾毒息】）；见 GameState.effectiveEnergyMax
+    const energyMax = this.st.effectiveEnergyMax(p);
+    const max = Math.max(1, energyMax);
     const lit = Math.min(ps.energy, max);
     const over = Math.max(0, ps.energy - max);
     const slots = Array.from({ length: max }, (_, i) => `<i class="eslot${i < lit ? ' on' : ''}"></i>`).join('');
     const overSlots = Array.from({ length: Math.min(over, 4) }, () => '<i class="eslot over on"></i>').join('');
-    return `<div class="enrow" title="灵能 ${ps.energy}/${ps.energyMax}（回合开始回满、回合结束清零；普通攻击也消耗 1 点，迅捷可免）">
+    return `<div class="enrow" title="灵能 ${ps.energy}/${energyMax}（回合开始回满、回合结束清零；普通攻击也消耗 1 点，迅捷可免）">
       <span class="elabel">灵能</span>
       <span class="eslots">${slots}${overSlots}</span>${over > 4 ? `<span class="eover">+${over - 4}</span>` : ''}
     </div>`;

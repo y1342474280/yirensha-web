@@ -2289,6 +2289,49 @@ console.log('\n【余烬 · 饮血剑：支付 8 生命装备；付不起不亮�
   eq('已装备', eng.st.weaponOf(0), w);
   eq('生命 9→1', eng.st.p[0].hp, 1);
 }
+{
+  // 卡面没有"手上没有武器"这一条：已有武器时照常装备，并按槽位替换旧武器
+  const { eng, io } = fresh();
+  const old = mint(eng, 0, '无名剑');
+  eng.st.placeToField(old, 0);
+  const w = mint(eng, 0, '饮血剑');
+  eng.st.toGrave(w);
+  eng.st.p[0].hp = 20;
+  eq('饮血剑：已有武器也亮（卡面只要求付 8 生命）', eng.freeEmber(0).includes(w), true);
+  io.resonYes = true;
+  await eng.activateEmber(w);
+  eq('饮血剑：余烬装备成功', eng.st.weaponOf(0), w);
+  eq('饮血剑：原武器按槽位替换破坏', eng.st.cards[old].zone, 'grave');
+  eq('饮血剑：支付 8 生命', eng.st.p[0].hp, 12);
+}
+
+console.log('\n【余烬 · 无畏：付不起 4 生命时不亮（hp<0 却不判负的原 bug）】');
+{
+  const { eng, io } = fresh();
+  const ww = mint(eng, 0, '无畏');
+  eng.st.toGrave(ww);
+  eng.st.p[0].hp = 3;
+  io.resonYes = true;
+  // 3 血挨 1 点 → 2 血。付不起 4 生命（付完是负数），不应被问
+  await dealDamage(eng.st, io, 0, { kind: 'hero', player: 0 }, 1, { kind: 'spell' });
+  await eng.flushEmber();
+  eq('无畏：付不起 4 生命 → 不询问', io.emberAsked.length, 0);
+  eq('无畏：此牌仍在墓地', eng.st.cards[ww].zone, 'grave');
+  eq('无畏：生命停在 2，不会掉成 -1', eng.st.p[0].hp, 2);
+}
+{
+  // 对照：门槛看"受伤前"的生命 —— 10 血挨 8 点（付得起），落账后只剩 2 血也要问
+  const { eng, io } = fresh();
+  const ww = mint(eng, 0, '无畏');
+  eng.st.toGrave(ww);
+  eng.st.p[0].hp = 10;
+  io.resonYes = true;
+  await dealDamage(eng.st, io, 0, { kind: 'hero', player: 0 }, 8, { kind: 'spell' });
+  await eng.flushEmber();
+  eq('无畏：受伤后只剩 2 血，但受伤前 10 血付得起 → 被询问', io.emberAsked.length, 1);
+  eq('无畏：10 - 4 = 6 血（免疫该伤害）', eng.st.p[0].hp, 6);
+  eq('无畏：此牌已除外', eng.st.cards[ww].zone, 'banished');
+}
 
 console.log('\n【余烬 · 真界起源·世界树：升最低阶 +1 灵能 +4 生命】');
 {
@@ -3083,10 +3126,12 @@ console.log('\n【卡效 · 运势批：兼相爱 / 否极泰来 / 狂风刃卷 
   eng.st.rng = new Rng(12345); // 骰 1
   const c = mint(eng, 0, '否极泰来');
   eng.st.place(c, 'hand', 0);
-  const e0 = eng.st.p[0].energy;
-  await eng.playCard(c);
+  // 满槽 +1 的超额灵能（「获得」不截断，3/2 合法）—— 用它区分「恢复」与「获得」：
+  // 卡面是「恢复1点灵能」，恢复语义截断到上限，不能把 3/2 变成 4/2。
+  eng.st.p[0].energy = 3;
+  await eng.playCard(c); // 付 1 → 2
   eq('【否极泰来】运势失败：自己受 5 伤害', eng.st.p[0].hp, 35);
-  eq('  并恢复 1 点灵能', eng.st.p[0].energy, e0 - costOf(eng.st, 0, c).cost + 1);
+  eq('【否极泰来】恢复 1 点灵能（截断，不溢出成 3）', eng.st.p[0].energy, 2);
 }
 {
   const { eng } = fresh();
@@ -3382,18 +3427,32 @@ console.log('\n【灵能系 · 获得/恢复/回满 与各类灵能卡】');
     eq('灵能上限 +1', eng.st.p[0].energyMax, 3);
     eq('获得 3 灵能 → 4', eng.st.p[0].energy, 4);
   }
-  // 冰蟾毒息：减益卡落在对手状态区 → 扣的是对手灵能上限
+  // 冰蟾毒息：减益卡落在对手状态区 → 对手的**有效**灵能上限 -1（按场上状态派生）
   {
     const { eng } = fresh();
     const [b] = give(eng, 0, '冰蟾毒息');
-    eng.st.p[0].energy = 2;
     eng.st.p[1].energy = 2;
-    const myMax = eng.st.p[0].energyMax;
-    const oppMax = eng.st.p[1].energyMax;
-    await eng.playCard(b); // 付1→P0 1；P1 上限-1，当前同步
-    eq('发动者灵能上限不变', eng.st.p[0].energyMax, myMax);
-    eq('对手灵能上限 -1', eng.st.p[1].energyMax, oppMax - 1);
-    eq('对手当前灵能同步', eng.st.p[1].energy, Math.min(2, oppMax - 1));
+    const oppBase = eng.st.p[1].energyMax;
+    await eng.playCard(b); // 付 1；冰蟾毒息落到 P1 场上（减益）
+    eq('冰蟾毒息：发动者有效上限不变', eng.st.effectiveEnergyMax(0), 2);
+    eq('冰蟾毒息：对手有效灵能上限 -1', eng.st.effectiveEnergyMax(1), oppBase - 1);
+    // 卡面只说"上限减1"：基础值不能被一次性改写，否则离场无从回收
+    eq('冰蟾毒息：基础上限保持原值（减益是派生的）', eng.st.p[1].energyMax, oppBase);
+    eq('冰蟾毒息：对手当前灵能同步降 1', eng.st.p[1].energy, 1);
+    // 状态离场（送墓）→ 派生减益自动消失，不需要任何反向操作
+    eng.st.toGrave(b);
+    eq('冰蟾毒息：离场后有效上限回到基础值', eng.st.effectiveEnergyMax(1), oppBase);
+  }
+  // 冰蟾毒息：上限减益对"恢复/回满"生效（不是只影响显示）
+  {
+    const { eng } = fresh();
+    const b = mint(eng, 0, '冰蟾毒息');
+    eng.st.placeToField(b, 1); // 直接落到 P1 场上（模拟已装备的减益）
+    eng.st.p[1].energy = 0;
+    eng.st.restoreEnergy(1, 5);
+    eq('冰蟾毒息：恢复灵能截断到有效上限 1', eng.st.p[1].energy, 1);
+    eng.st.refillEnergy(1);
+    eq('冰蟾毒息：回合开始回满也按有效上限 1', eng.st.p[1].energy, 1);
   }
   // 轻雷落：8 伤害 + 连击恢复 1（恢复截断）。基础费用：星陨1+轻雷落1
   {
@@ -3709,7 +3768,7 @@ console.log('\n【第二十二轮 · 通用伤害批】');
     eq('乌从欲：实际伤害 6 → 抽 1 张', eng.st.p[0].hand.length, 1);
   }
 
-  // 鲜血革命：自伤 5、对方 10；连击免疫自伤
+  // 鲜血革命：自伤 5、对方 10；连击免疫自伤（卡面「连击：自己免疫此伤害」）
   {
     const { eng } = fresh();
     const [x] = give(eng, 0, '鲜血革命');
@@ -3718,6 +3777,7 @@ console.log('\n【第二十二轮 · 通用伤害批】');
     eq('鲜血革命：对方 10 伤害', eng.st.p[1].hp, 30);
   }
   {
+    // 连击 = 打出这张牌之前已经打出过别的牌（本回合口径）
     const { eng, io } = fresh();
     const [xy] = give(eng, 0, '星陨');
     io.targets.push({ kind: 'hero', player: 1 });
@@ -3726,6 +3786,30 @@ console.log('\n【第二十二轮 · 通用伤害批】');
     await eng.playCard(x);
     eq('鲜血革命：连击免疫自伤', eng.st.p[0].hp, 40);
     eq('鲜血革命：对方仍受 10', eng.st.p[1].hp, 24);
+  }
+  {
+    /*
+     * 非回合玩家响应时的连击判据（原 bug：读 `playedThisTurn.length > 1`，
+     * 那是**回合玩家**的出牌数，响应方会被对手的出牌数决定连击）。
+     * 现在读 playCard 在压栈前记下的 `comboBeforePush`：本回合此前出过牌即连击。
+     */
+    const { eng, io } = fresh();
+    eng.st.active = 1; // 对手回合
+    const [p1card] = give(eng, 1, '星陨');
+    io.targets.push({ kind: 'hero', player: 0 });
+    // P1 本回合已经打过 1 张牌（playedThisTurn 只记回合玩家）
+    eng.st.p[1].energy = 2;
+    eng.st.active = 1;
+    await eng.playCard(p1card, { actor: 1 });
+    const [x] = give(eng, 0, '鲜血革命');
+    eng.st.p[0].energy = 2;
+    const hp0 = eng.st.p[0].hp;
+    await eng.playCard(x, {
+      actor: 0,
+      window: 'activated',
+      pointCtx: { actor: 1, detail: { card: p1card, name: '星陨' } },
+    });
+    eq('鲜血革命：响应方连击按本回合此前出牌判定 → 免疫自伤', eng.st.p[0].hp, hp0);
   }
 
   // 馈赠/剔骨之类不算「造成伤害时」的额外检查：骤风纵云按墓地连击牌重复
@@ -3826,6 +3910,35 @@ console.log('\n【第二十二轮 · 抽牌 / 资源批】');
     eq('提萃：选中的牌加入手牌', eng.st.p[0].hand.includes(top), true);
     eq('提萃：其余 2 张送去墓地（墓地另含本体，共 3）', eng.st.p[0].grave.length, 3);
   }
+  // 提萃：牌顶有「无法被破坏」的牌（伏魔金钵）时，它送不走就留在牌堆，不能悬空
+  {
+    const { eng, io } = fresh();
+    const jin = mint(eng, 0, '伏魔金钵');
+    eng.st.p[0].deck.unshift(jin); // 放牌顶（makeCard 的 zone 就是 deck）
+    const [t] = give(eng, 0, '提萃');
+    io.picks.push([eng.st.p[0].deck[2]]); // 选第三张，伏魔金钵留给「其余送去墓地」
+    const graveBefore = eng.st.p[0].grave.length;
+    await eng.playCard(t);
+    eq('提萃：伏魔金钵无法被破坏 → 留在牌堆（不是凭空消失）', eng.st.cards[jin].zone, 'deck');
+    ok('提萃：伏魔金钵仍在牌堆数组里', eng.st.p[0].deck.includes(jin), `deck=${eng.st.p[0].deck.join(',')}`);
+    eq('提萃：另外两张照常送墓', eng.st.p[0].grave.length - graveBefore, 2);
+  }
+  // 流云索阴：牌顶有「无法被破坏」的牌时同样留在牌堆（不悬空、也不计恢复量）
+  {
+    const { eng } = fresh();
+    const jin = mint(eng, 1, '伏魔金钵');
+    eng.st.p[1].deck.unshift(jin);
+    const [l] = give(eng, 0, '流云索阴');
+    // 卡面：送墓的牌里法术有几张就恢复几点；送不走的那张不算
+    const sent = [...eng.st.p[0].deck.slice(0, 4), ...eng.st.p[1].deck.slice(0, 4)].filter((c) => c !== jin);
+    const spells = sent.filter((c) => eng.st.category(c) === 'spell').length;
+    eng.st.p[0].hp = 20; // 留出恢复空间，满血时断言会变成恒真
+    const hpBefore = eng.st.p[0].hp;
+    await eng.playCard(l);
+    eq('流云索阴：伏魔金钵无法被破坏 → 留在牌堆', eng.st.cards[jin].zone, 'deck');
+    ok('流云索阴：伏魔金钵仍在牌堆数组里', eng.st.p[1].deck.includes(jin));
+    eq('流云索阴：恢复量 = 实际送墓的法术数', eng.st.p[0].hp - hpBefore, spells);
+  }
 
   // 电表倒转：按时间顺序返回 3 张
   {
@@ -3908,18 +4021,25 @@ console.log('\n【第二十二轮 · 场上交互批】');
     eq('折光逆剑：生命差 20 → 20 伤害', eng.st.p[1].hp, 20);
   }
 
-  // 转珠舸：交换敌我状态牌位置
+  // 转珠舸：交换敌我状态牌位置（持续减益随控制权转移，不是只改 zoneOwner）
   {
     const { eng, io } = fresh();
-    const a = mint(eng, 0, '生生流转');
-    const b = mint(eng, 1, '如重浊');
+    const a = mint(eng, 0, '冰蟾毒息');
+    const b = mint(eng, 1, '生生流转');
     eng.st.placeToField(a, 0);
     eng.st.placeToField(b, 1);
+    // 交换前：冰蟾毒息在 P0 场上 → P0 有效上限被压低
+    eq('转珠舸：交换前 P0 有效上限 1', eng.st.effectiveEnergyMax(0), 1);
+    eq('转珠舸：交换前 P1 有效上限 2', eng.st.effectiveEnergyMax(1), 2);
     const [z] = give(eng, 0, '转珠舸');
     io.picks.push([a, b]);
     await eng.playCard(z);
     eq('转珠舸：P0 的状态牌换到 P1 场上', eng.st.cards[a].zoneOwner, 1);
     eq('转珠舸：P1 的状态牌换到 P0 场上', eng.st.cards[b].zoneOwner, 0);
+    // 减益按场上状态派生 → 换到对面后，原玩家上限恢复、新持有者被扣
+    eq('转珠舸：减益随控制权转移，P0 上限回到 2', eng.st.effectiveEnergyMax(0), 2);
+    eq('转珠舸：P1 上限被冰蟾毒息压到 1', eng.st.effectiveEnergyMax(1), 1);
+    eq('转珠舸：P1 当前灵能同步降 1', eng.st.p[1].energy, 1);
   }
 
   // 刻刻！：延长 2 回合
@@ -3986,12 +4106,26 @@ console.log('\n【第二十二轮 · 装备钩子批】');
     eq('无名剑：耐久 2', eng.st.cards[eng.st.p[0].field[0]].dur, 2);
   }
 
-  // 开悟禅杖：装备时抽 2
+  // 开悟禅杖：「装备时抽2张牌」—— 任何进场路径都算，不只看 main（手牌打出）
   {
     const { eng } = fresh();
     const [k] = give(eng, 0, '开悟禅杖');
+    const drawsBefore = eng.st.p[0].stats.draws;
     await eng.playCard(k);
-    eq('开悟禅杖：抽 2 张', eng.st.p[0].hand.length, 2);
+    eq('开悟禅杖：从手牌打出装备时抽 2 张', eng.st.p[0].stats.draws - drawsBefore, 2);
+  }
+  {
+    const { eng, io } = fresh();
+    const k = mint(eng, 0, '开悟禅杖');
+    eng.st.place(k, 'hand', 0);
+    const sword = mint(eng, 0, '无名剑');
+    eng.st.placeToField(sword, 0);
+    const [d] = give(eng, 0, '调杼柚');
+    io.picks.push([k, sword]); // 手牌的开悟禅杖 ↔ 场上的无名剑
+    const drawsBefore = eng.st.p[0].stats.draws;
+    await eng.playCard(d);
+    eq('调杼柚：开悟禅杖被换上场', eng.st.cards[k].zone, 'field');
+    eq('开悟禅杖：调杼柚换上场也触发装备时抽 2', eng.st.p[0].stats.draws - drawsBefore, 2);
   }
 
   // 制蛮斧：对方场上空时 +2
@@ -4179,7 +4313,13 @@ console.log('\n【第二十三轮 · 法术批】');
     ok('乾坤逆转：伤害管线记录护甲吸收', eng.st.log.some((l) => l.includes('护甲吸收 5')));
   }
 
-  // 穷兵黩武：P0 弃 1，P1 拒绝 → 12 伤害；第二轮双方都弃不起 → 各再受 12
+  /*
+   * 穷兵黩武：卡面「双方依次弃置任意数量手牌，每次弃置需要在之前的基础上+1，
+   * 选择不弃置的玩家受到12伤害」。
+   *
+   * 判据按卡面写：**每一次**弃置都在上一次之上 +1（1、2、3、4…），
+   * 而不是"每轮递增"（旧实现为 1、1、2、2）。
+   */
   {
     const { eng, io } = fresh();
     give(eng, 0, '神风');
@@ -4188,25 +4328,41 @@ console.log('\n【第二十三轮 · 法术批】');
     io.choices.push(0, 1);
     io.picks.push([eng.st.p[0].hand[0]]);
     await eng.playCard(q);
-    eq('穷兵黩武：第二轮手牌不足，P1 再受 12（共 24）', eng.st.p[1].hp, 16);
-    eq('穷兵黩武：P0 第二轮也弃不起，受 12', eng.st.p[0].hp, 28);
+    eq('穷兵黩武：P0 弃 1；P1 手牌不足 2 → 受 12', eng.st.p[1].hp, 28);
+    eq('穷兵黩武：P0 随后手牌不足 2，也受 12', eng.st.p[0].hp, 28);
     eq('穷兵黩武：不足所需数量时弃到 0（P0）', eng.st.p[0].hand.length, 0);
     eq('穷兵黩武：不足所需数量时弃到 0（P1）', eng.st.p[1].hand.length, 0);
     ok('穷兵黩武：战报写明弃置', eng.st.log.some((l) => l.includes('【穷兵黩武】') && l.includes('受到 12 伤害')));
     eq('穷兵黩武：P1 首轮空手不足，未询问；只问过 P0 一次', io.choicesAsked.length, 1);
   }
   {
+    // 第二次弃置必须比第一次多 1：P0 弃 1 后，P1 被要求的是 2 张（不是 1 张）
+    const { eng, io } = fresh();
+    give(eng, 0, '神风', 6);
+    give(eng, 1, '神风', 6);
+    const [q] = give(eng, 0, '穷兵黩武');
+    io.choices.push(0, 1); // P0 弃；P1 拒绝 → 12 伤害
+    io.picks.push([eng.st.p[0].hand[0]]);
+    await eng.playCard(q);
+    eq('穷兵黩武：P1 被要求弃 2 张（在 P0 的 1 张基础上 +1）', io.choicesAsked[1], '【穷兵黩武】弃置 2 张手牌（可多弃）？');
+    // P1 拒绝后"之前的基础上"仍是 P0 弃的 1 张 → 轮到 P0 时仍是 2 张
+    eq('穷兵黩武：拒绝不推进所需张数，P0 下一次被要求 2 张', io.choicesAsked[2], '【穷兵黩武】弃置 2 张手牌（可多弃）？');
+    eq('穷兵黩武：P1 拒绝受 12，之后手牌不足再受 12', eng.st.p[1].hp, 16);
+  }
+  {
+    // 连续两人都没有弃置 → 无法继续，终止（不让 0 手牌无限自动受伤）
     const { eng, io } = fresh();
     give(eng, 0, '神风', 10);
     give(eng, 1, '神风', 10);
     const [q] = give(eng, 0, '穷兵黩武');
-    io.choices.push(...Array(8).fill(0)); // 前四轮双方都同意：需要数依次为 1/2/3/4
+    io.choices.push(...Array(20).fill(0)); // 双方一路同意弃置
     io.askPick = async (_p, c) => c.cards.slice(0, c.min);
     await eng.playCard(q);
-    eq('穷兵黩武：没有四轮上限，完成四轮后还进入需要 5 张的一轮', io.choicesAsked.length, 8);
-    eq('穷兵黩武：第五轮双方空手不足，P0 直接受伤', eng.st.p[0].hp, 28);
-    eq('穷兵黩武：第五轮双方空手不足，P1 直接受伤', eng.st.p[1].hp, 28);
-    eq('穷兵黩武：空手自动伤害后终止，不继续无限循环', eng.st.p[0].hp, 28);
+    // 1+2+3+4 = 10：双方各 10 张手牌刚好在第 4 次弃置（需要 4 张）后见底
+    eq('穷兵黩武：所需张数按 1/2/3/4 逐次递增（P1 第 3 次被要求 4 张）', io.choicesAsked[3], '【穷兵黩武】弃置 4 张手牌（可多弃）？');
+    eq('穷兵黩武：手牌见底后双方各受 12，终止', eng.st.p[0].hp, 28);
+    eq('穷兵黩武：P1 同样受 12', eng.st.p[1].hp, 28);
+    eq('穷兵黩武：双方手牌清空', eng.st.p[0].hand.length + eng.st.p[1].hand.length, 0);
   }
 
   // 波动命运
@@ -4334,9 +4490,12 @@ console.log('\n【第二十三轮 · 法术批】');
     const { eng } = fresh();
     eng.st.p[0].hp = 30;
     const [l] = give(eng, 0, '流云索阴');
+    // 卡面「自己恢复法术牌数量之和的生命值」：独立数出双方牌顶 4 张里的法术牌
+    const tops = [...eng.st.p[0].deck.slice(0, 4), ...eng.st.p[1].deck.slice(0, 4)];
+    const spells = tops.filter((c) => eng.st.category(c) === 'spell').length;
     await eng.playCard(l);
     eq('流云索阴：双方各送墓 4 张（另含本体，共 9）', eng.st.p[0].grave.length + eng.st.p[1].grave.length, 9);
-    ok('流云索阴：按法术数恢复生命', eng.st.p[0].hp >= 30);
+    eq('流云索阴：恢复量 = 双方送墓中的法术牌数量之和', eng.st.p[0].hp, Math.min(40, 30 + spells));
   }
 
   // 靖平敕
@@ -8201,6 +8360,43 @@ console.log('\n【P1 · 挂载点断言】');
     ok('  反证：墓地放一张星陨后恢复可打出', canPlay(eng.st, 0, xc).ok);
   }
 
+  // ②b 星尘祈愿·共鸣：卡面「星陨造成的伤害永久增加4，这个效果一局一次」
+  {
+    // 同名两张都在牌河：只结算一次 +4，第二张不除外（效果没成立就不付代价）
+    const { eng, io } = fresh();
+    const a = mint(eng, 0, '星尘祈愿');
+    const b = mint(eng, 0, '星尘祈愿');
+    eng.st.place(a, 'river', 0);
+    eng.st.place(b, 'river', 0);
+    const [xy] = give(eng, 0, '星陨');
+    io.resonYes = true;
+    io.targets.push({ kind: 'hero', player: 1 });
+    await eng.playCard(xy);
+    eq('星尘祈愿：第一张共鸣除外自身', eng.st.cards[a].zone, 'banished');
+    eq('星尘祈愿：同名第二张不各自触发（仍在牌河）', eng.st.cards[b].zone, 'river');
+    eq('星尘祈愿：星陨只 +4（不是 +8）', eng.st.cards[xy].counter, 4);
+    eq('星尘祈愿：该玩家的一局一次标记已用', eng.st.xingchenUsedBy[0], true);
+  }
+  {
+    // "一局一次"按发动方计：P0 用掉后，不影响对手自己牌河里的星尘祈愿
+    const { eng, io } = fresh();
+    const mine = mint(eng, 0, '星尘祈愿');
+    eng.st.place(mine, 'river', 0);
+    const [xy0] = give(eng, 0, '星陨');
+    io.resonYes = true;
+    io.targets.push({ kind: 'hero', player: 1 });
+    await eng.playCard(xy0);
+    eq('星尘祈愿：P0 的一局一次已用', eng.st.xingchenUsedBy[0], true);
+    eng.st.active = 1; // 轮到对手
+    const theirs = mint(eng, 1, '星尘祈愿');
+    eng.st.place(theirs, 'river', 1);
+    const [xy1] = give(eng, 1, '星陨');
+    io.targets.push({ kind: 'hero', player: 0 });
+    await eng.playCard(xy1, { actor: 1 });
+    eq('星尘祈愿：对手自己的共鸣不被 P0 的标记锁死', eng.st.cards[theirs].zone, 'banished');
+    eq('星尘祈愿：对手那张星陨 +4', eng.st.cards[xy1].counter, 4);
+  }
+
   // ③ 饮血剑：被动取整用奇数伤害（5 → 2，区分 floor / ceil）
   {
     const { eng } = fresh();
@@ -8377,13 +8573,13 @@ console.log('\n【P1 · 卡面完整性清单】');
   }
 }
 
-console.log('\n【P1 · 试点卡新旧行为逐字段对照】');
+console.log('\n【P1 · 试点卡行为逐字段对照】');
 {
   const now = await pilotSnapshots();
   eq('剧本数量与基线一致', now.length, PILOT_PARITY_BASELINE.length);
   for (let i = 0; i < Math.min(now.length, PILOT_PARITY_BASELINE.length); i++) {
     const diffs = diffSnap(PILOT_PARITY_BASELINE[i], now[i]);
-    ok(`【${now[i].name}】与迁移前一致`, diffs.length === 0, diffs.join('；'));
+    ok(`【${now[i].name}】与基线一致`, diffs.length === 0, diffs.join('；'));
   }
 }
 

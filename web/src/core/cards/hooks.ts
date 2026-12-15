@@ -8,7 +8,7 @@
 import type { CardId } from '../types';
 import type { GameState } from '../state';
 import { CARD_MODULES } from './index';
-import type { AttackResolvedCtx, LeaveCtx } from './spec';
+import type { AttackResolvedCtx, EnterFieldCtx, LeaveCtx } from './spec';
 
 /** 离场触发（原 state.onLeave 的卡名分支）：按卡名找模块，命中才结算 */
 export function runLeaveHooks(a: LeaveCtx): void {
@@ -18,6 +18,12 @@ export function runLeaveHooks(a: LeaveCtx): void {
   if (a.to !== 'grave') return;
   if (hook.when && !hook.when(a)) return;
   hook.run(a);
+}
+
+/** 上场触发（原 state.placeToField 的卡名分支）：任何进场路径都会走到 */
+export function runEnterFieldHooks(a: EnterFieldCtx): void {
+  const m = CARD_MODULES.find((x) => x.name === a.st.name(a.card));
+  m?.timing?.enterField?.(a);
 }
 
 /** 攻击伤害结算后的被动（原 rules.resolveAttack 的 wNames 分支） */

@@ -36,7 +36,9 @@ export const fouJiTaiLai = defineCard({
         kind: 'spell',
         source: link.card ?? undefined,
       });
-      st.gainEnergy(p, 1);
+      // 卡面「恢复1点灵能」= 恢复语义：截断到有效上限。
+      // 用 gainEnergy 会在满灵能时溢出成 4/2 之类卡面没写的状态。
+      st.restoreEnergy(p, 1);
       st.say('【否极泰来】受到 5 点伤害并恢复 1 点灵能');
     },
   },

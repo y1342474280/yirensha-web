@@ -81,6 +81,14 @@ export function checkInvariants(eng: Engine, tag: string): string[] {
   for (const p of [0, 1] as PlayerId[]) {
     const ps = st.p[p];
     if (ps.hp > ps.maxHp) bad.push(`${tag}: P${p} 生命 ${ps.hp} > 上限 ${ps.maxHp}`);
+    /*
+     * 生命掉到 0 以下就必须已经判负（`gameOver` 记的是**胜者**）。
+     * 这条是【余烬·无畏】"付不起 4 生命却照样支付"的原 bug 的守门人：
+     * 伤害/支付把 hp 打到 -1 却没有 `gameOver`，对局会带着负数生命继续跑。
+     */
+    if (ps.hp < 0 && st.gameOver == null) {
+      bad.push(`${tag}: P${p} 生命 ${ps.hp} < 0 却未判负`);
+    }
     // ⚠ 灵能**允许**超过上限（设计师 2026-10-20：「获得」不截断，4/2 合法），
     // 只查负数与整数性。生命不行——超上限的生命没有意义。
     if (ps.energy < 0) bad.push(`${tag}: P${p} 灵能为负 ${ps.energy}`);

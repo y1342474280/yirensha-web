@@ -661,7 +661,8 @@ export const LEGACY_RESONANCE: Record<string, ResonDef> = {
   /**
    * 星尘祈愿已迁至 cards/pilot/xingchenqiyuan.ts（resonance）。
    * 加成记在**那张星陨实例**的 counter 上（永久跟牌走）；
-   * 一局一次用 `st.xingchenUsed` 当已用标记。
+   * 一局一次是**按发动方**记的（`st.xingchenUsedBy[玩家]`），全局标记会
+   * 把对手自己的共鸣也锁死。
    */
 
   /**

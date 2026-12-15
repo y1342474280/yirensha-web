@@ -713,7 +713,7 @@ export async function ongoingTurnEnd(st: GameState, io: EngineIO): Promise<void>
   // "恢复"的结算挪到 rules.endTurn 的灵能清零**之后**（否则当场被清零盖掉，
   // 2026-12-02 修复）；这里只按"结束时灵能是否已满"判抽牌。
   if (countOnField(st, p, '婆娑酒杯') > 0) {
-    if (st.p[p].energy >= st.p[p].energyMax) {
+    if (st.p[p].energy >= st.effectiveEnergyMax(p)) {
       st.draw(p, 1);
       st.say(`【婆娑酒杯】回合结束灵能已满，额外抽 1 张`);
     }

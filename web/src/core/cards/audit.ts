@@ -47,7 +47,8 @@ function hasMount(m: CardModule, mount: MountPoint): boolean {
         (m.timing.profile != null ||
           m.timing.trigger != null ||
           m.timing.prevent != null ||
-          m.timing.active != null)
+          m.timing.active != null ||
+          m.timing.enterField != null)
       );
     case 'requirement':
       return m.requirement != null;
