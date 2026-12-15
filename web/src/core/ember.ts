@@ -316,7 +316,10 @@ export const EMBER: Record<string, EmberDef> = {
     on: ['wornOut'],
     // "此卡"——必须是愚赶山自己耐久归零。少了名字判定的话，
     // 场上任何武器磨坏都会把这张牌吵醒，问玩家一场空。
-    when: (_st, p, ctx) => ctx.detail?.card != null && _st.name(ctx.detail.card) === '愚赶山',
+    // 还必须是**自己的**那张（2026-12-15 修正）：只比卡名不看归属时，
+    // 对手的愚赶山磨坏也会点亮我的这张，结算成"我来赢"（归属写反）。
+    when: (st, p, ctx) =>
+      ctx.actor === p && ctx.detail?.card != null && st.name(ctx.detail.card) === '愚赶山',
     cost: '无（直接获胜）',
     prompt: '此牌因耐久 0 进墓地 → 直接获得游戏胜利',
     async run(st, p, self, ctx) {

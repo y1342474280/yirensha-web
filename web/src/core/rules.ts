@@ -161,6 +161,12 @@ interface ChainPayload extends Record<string, unknown> {
   isEmber?: boolean;
   emberSelf?: CardId;
   emberDetail?: ResonCtx['detail'];
+  /**
+   * 叫醒余烬的那次事件的**主角**（`heal` 时是接受治疗的一方）。
+   * 不能拿 `link.caster` 顶替：caster 是余烬卡的拥有者（受害者），
+   * 读错的余烬会作用到自己头上（【不可大意】曾因此扣自己的血）。
+   */
+  emberActor?: PlayerId;
   isAttack?: boolean;
   weapon?: CardId | null;
   extra?: number;
@@ -1026,7 +1032,7 @@ export class Engine {
       negateTarget: null,
       target: null,
       negated: false,
-      payload: { isEmber: true, emberSelf: card, emberDetail: ctx.detail }
+      payload: { isEmber: true, emberSelf: card, emberDetail: ctx.detail, emberActor: ctx.actor }
     });
     await this.announceActivation(p, card);
     st.emitMuted = true;
@@ -2553,10 +2559,12 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
         if (self != null && def) {
           st.emberCount += 1;
           const detail = link.payload.emberDetail as ResonCtx["detail"] | undefined;
+          // 事件主角优先（【不可大意】要扣的是**被治疗者**的血，不是持卡者自己的）
+          const emberActor = playerIdOf(link.payload.emberActor) ?? link.caster;
           const prevActor = st.effectActor;
           st.effectActor = link.caster;
           try {
-            await def.run(st, link.caster, self, { actor: link.caster, detail }, this.io);
+            await def.run(st, link.caster, self, { actor: emberActor, detail }, this.io);
           } finally {
             st.effectActor = prevActor;
           }

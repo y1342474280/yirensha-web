@@ -7958,6 +7958,185 @@ console.log('\n【本轮审计 · 目标/回顾/占卜/连锁回归】');
   eq('心灯：恢复后英雄类别状态保留', heroSk(restored, 0).xindengCats.join(','), 'spell');
 }
 
+// ================================================================ P0 审计回归（docs/archive/审计报告_2026-12-02.md）
+
+/*
+ * 这一节逐条锁定审计报告的 11 条 P0（会直接决定胜负 / 核心效果完全无效）。
+ *
+ * 每条断言都指向"修复前的具体错误行为"，把对应的修复回退就会变红 ——
+ * 不是覆盖率凑数。报告给出的行号已过期（那轮修复后代码整体位移），
+ * 这里按**卡面原文**重新核对：10 条在 2026-12-02 那轮已修，本次补断言防回归；
+ * 第 1 条（愚赶山）残留"对手磨坏也算自己赢"的归属漏洞，本次修掉。
+ */
+
+console.log('\n【P0-1 · 愚赶山：耐久归零 → 武器主人获胜（原 bug：胜者写反）】');
+{
+  const { eng, io } = fresh();
+  const mine = mint(eng, 0, '愚赶山');
+  eng.st.toGrave(mine);
+  io.resonYes = true;
+  // wornOut 由 attack() 在武器耐久归零时发；这里直接发事件测余烬侧
+  eng.st.fire('wornOut', { actor: 0, detail: { card: mine } });
+  await eng.flushEmber();
+  eq('自己的武器磨坏 → 自己获胜（不是对手）', eng.st.gameOver, 0);
+}
+{
+  // 归属：对手的愚赶山磨坏时，我墓地里的这张不该被吵醒。
+  // 原实现只比卡名（"磨坏的是不是一张叫愚赶山的牌"），不比是谁的。
+  const { eng, io } = fresh();
+  const mine = mint(eng, 0, '愚赶山');
+  eng.st.toGrave(mine);
+  const theirs = mint(eng, 1, '愚赶山');
+  eng.st.toGrave(theirs); // 磨坏 → 进墓地
+  io.resonYes = true;
+  eng.st.fire('wornOut', { actor: 1, detail: { card: theirs } });
+  await eng.flushEmber();
+  eq('别人的愚赶山磨坏 → 我的余烬不点亮', io.emberAsked.some((a) => a.owner === 0), false);
+  eq('获胜的是磨坏武器的那一方', eng.st.gameOver, 1);
+}
+
+console.log('\n【P0-2 · 浮光掠影：抽 1 + 5 伤（原 bug：这两句都没实现）】');
+{
+  const { eng, io } = fresh();
+  const [fg] = give(eng, 0, '浮光掠影');
+  const deckBefore = eng.st.p[0].deck.length;
+  io.targets.push({ kind: 'hero', player: 1 });
+  await eng.playCard(fg);
+  eq('抽 1 张（牌堆少 1）', eng.st.p[0].deck.length, deckBefore - 1);
+  eq('造成 5 点伤害（原 bug：0 伤害）', eng.st.p[1].hp, 35);
+}
+
+console.log('\n【P0-3 · 明牌：只有"公开的是自己的手牌"才 +2，且手牌真的公开】');
+{
+  const { eng, io } = fresh();
+  eng.st.placeToField(mint(eng, 0, '明牌'), 0);
+  const [h] = give(eng, 0, '星陨'); // 留在手里，用来验"公开"
+  eq('持有者的手牌对对手公开（原 bug：无公开手牌机制）', isSecretTo(eng.st, h, 1), false);
+  eq('牌堆仍然保密（明牌只公开手牌）', isSecretTo(eng.st, eng.st.p[0].deck[0], 1), true);
+  await dealDamage(eng.st, io, 0, { kind: 'hero', player: 1 }, 5, { kind: 'spell' });
+  eq('持有者造成伤害 +2 → 7', eng.st.p[1].hp, 33);
+}
+{
+  const { eng, io } = fresh();
+  eng.st.placeToField(mint(eng, 1, '明牌'), 1); // 明牌在对方场上
+  await dealDamage(eng.st, io, 0, { kind: 'hero', player: 1 }, 5, { kind: 'spell' });
+  eq('明牌不在自己场上 → 不加伤（原 bug：无条件 +2）', eng.st.p[1].hp, 35);
+}
+
+console.log('\n【P0-4 · 月华流照："不消耗灵能"落在下回合（原 bug：记本回合号，永不生效）】');
+{
+  const { eng, io } = fresh();
+  eng.st.placeToField(mint(eng, 0, '月华流照'), 0);
+  const [s1, s2] = give(eng, 0, '星陨', 2);
+  eng.st.p[0].deck.unshift(s2, s1);
+  io.picks.push([s1]);
+  await eng.endTurn();
+  eq('入手的牌记的是"下个回合"', eng.st.cards[s1].freeCastTurn, eng.st.turn + 1);
+  eng.st.turn += 1; // 进入记录的那个回合
+  eq('下回合打出费用 0（原 bug：此处仍是 1）', costOf(eng.st, 0, s1).cost, 0);
+}
+
+console.log('\n【P0-5 · 糜毒世：等阶"临时"-2，状态离场回滚（原 bug：永久改 tiers）】');
+{
+  const { eng } = fresh();
+  eng.st.p[1].tiers = { spell: 3, equip: 2, status: 1 };
+  const [m] = give(eng, 0, '糜毒世');
+  await eng.playCard(m);
+  eq('落场即把最高的法术 3 → 1', eng.st.p[1].tiers.spell, 1);
+  eng.st.toGrave(m); // 状态离场
+  eq('离场回滚到 3（原 bug：永远停在 1）', eng.st.p[1].tiers.spell, 3);
+}
+
+console.log('\n【P0-6 · 月下美人：关键词按月相（原 bug：三关键词静态挂满、贯通没接管线）】');
+{
+  const { eng } = fresh();
+  const w = mint(eng, 0, '月下美人');
+  eng.st.placeToField(w, 0);
+  eng.st.cards[w].moonPhase = 0;
+  ok('新月：迅捷', eng.weaponHasKw(eng.st, w, '迅捷'));
+  ok('新月：腐蚀', eng.weaponHasKw(eng.st, w, '腐蚀'));
+  ok('新月：没有贯通', !eng.weaponHasKw(eng.st, w, '贯通'));
+  eng.st.cards[w].moonPhase = 1;
+  ok(
+    '弦月：三个关键词都不生效（原 bug：静态挂满，这里也白送迅捷+腐蚀）',
+    !(['迅捷', '腐蚀', '贯通'] as const).some((k) => eng.weaponHasKw(eng.st, w, k)),
+  );
+  eng.st.cards[w].moonPhase = 2;
+  ok('满月：贯通（原 bug：没接进攻击管线，永不生效）', eng.weaponHasKw(eng.st, w, '贯通'));
+  ok(
+    '满月：没有迅捷/腐蚀',
+    !eng.weaponHasKw(eng.st, w, '迅捷') && !eng.weaponHasKw(eng.st, w, '腐蚀'),
+  );
+}
+
+console.log('\n【P0-7 · 斗转星移：治疗 → 伤害方向（原 bug：这个方向没有入口）】');
+{
+  const { eng, io } = fresh();
+  const [dz] = give(eng, 0, '斗转星移');
+  eng.st.p[1].hp = 30;
+  io.responses.push(dz);
+  io.choices.push(1); // 不付聚神的额外 1 灵能（本次只看基础转化）
+  healPlayer(eng.st, 1, 5); // 30 → 35
+  await eng.flushPointsPublic();
+  eq('对方那次治疗被转化为 5 点伤害（35 → 扣回 30 → 受伤 25）', eng.st.p[1].hp, 25);
+  ok('战报写明"转化"', eng.st.log.some((l) => l.includes('转化为')));
+}
+
+console.log('\n【P0-8 · 干将/莫邪：破甲减上限 / 回血加上限（原 bug：除面板与余烬外整卡白板）】');
+{
+  const { eng } = fresh();
+  const gj = mint(eng, 0, '干将');
+  eng.st.placeToField(gj, 0);
+  eng.st.p[0].baseAtk = 0;
+  eng.st.p[1].armor = 5;
+  await eng.attack({ kind: 'hero', player: 1 });
+  eq('干将：破甲 → 护甲不吸收（原 bug：5 点全被吃掉）', eng.st.p[1].armor, 5);
+  eq('干将：5 点全打生命', eng.st.p[1].hp, 35);
+  eq('干将：对方生命上限同样 -5', eng.st.p[1].maxHp, 35);
+}
+{
+  const { eng, io } = fresh();
+  const my = mint(eng, 0, '莫邪');
+  eng.st.placeToField(my, 0);
+  eng.st.p[0].hp = 20;
+  eng.st.p[1].hp = 30;
+  await dealDamage(eng.st, io, 0, { kind: 'hero', player: 1 }, 6, { kind: 'spell' });
+  eq('莫邪：对方掉 6 → 自己恢复 6', eng.st.p[0].hp, 26);
+  eq('莫邪：生命上限 +6', eng.st.p[0].maxHp, 46);
+}
+
+console.log('\n【P0-9 · 金窍兑隅·杀收宫：打出即攻击力永久 +2（原 bug：打出时不结算）】');
+{
+  const { eng } = fresh();
+  const [jq] = give(eng, 0, '金窍兑隅·杀收宫');
+  const before = eng.st.p[0].baseAtk;
+  await eng.playCard(jq);
+  eq('打出即 +2（原 bug：只有之后每回合除外手牌才 +2）', eng.st.p[0].baseAtk, before + 2);
+}
+
+console.log('\n【P0-10 · 生死簿："一回合"连续触发计数，新回合清零（原 bug：整局累计）】');
+{
+  const { eng } = fresh();
+  const sb = mint(eng, 0, '生死簿');
+  eng.st.placeToField(sb, 0);
+  eng.st.cards[sb].counter = 2; // 本回合已连续触发 2 次
+  await eng.beginTurn();
+  eq('新回合开始计数清零（原 bug：仍为 2，第 3 次必死）', eng.st.cards[sb].counter, 0);
+}
+
+console.log('\n【P0-11 · 不可大意（余烬）：对方该次治疗无效（原 bug：只除外卡，治疗照常）】');
+{
+  const { eng, io } = fresh();
+  const bk = mint(eng, 0, '不可大意');
+  eng.st.toGrave(bk);
+  eng.st.p[1].hp = 30;
+  io.resonYes = true;
+  healPlayer(eng.st, 1, 5); // 30 → 35
+  await eng.flushEmber();
+  eq('该次治疗被扣回 → 30（原 bug：停在 35）', eng.st.p[1].hp, 30);
+  eq('此卡除外', eng.st.cards[bk].zone, 'banished');
+}
+
 // ================================================================ 结果
 
 console.log(`\n${'='.repeat(50)}`);
