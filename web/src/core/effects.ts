@@ -10,7 +10,7 @@
 
 import { dealDamage, grantArmor, healPlayer } from './combat';
 import { MODULE_ACTIVES, MODULE_EFFECTS, MODULE_PREVENTS, MODULE_TRIGGERS } from './cards';
-import { isYuanman } from './cards/helpers';
+import { attackPower, isYuanman } from './cards/helpers';
 import { DAMAGE_CARDS } from './damageCards';
 import { EMBER_CARDS } from './ember';
 import { hasField } from './fields';
@@ -3698,6 +3698,12 @@ export interface PreventArgs {
   attacker: PlayerId | null;
   /** 是否额外付费发动了聚神（费用已在窗口里扣掉；效果数值是否翻倍由各卡决定） */
   jushen?: boolean;
+  /**
+   * 选牌那一刻冻结的连击判据：出牌者自己本回合此前是否出过牌。
+   * 与 `link.payload.combo` 同口径；伤害结算期间读实时状态会把同一连锁里
+   * 之后打出的牌算进来。
+   */
+  combo?: boolean;
 }
 
 export interface PreventDef {
@@ -3762,20 +3768,15 @@ export const LEGACY_PREVENTS: Record<string, PreventDef> = {
     text: '免疫这次攻击伤害，对对方造成双方攻击力之和的攻击伤害',
     usable: (_st, _p, _c, _a, opts) =>
       opts.kind === 'attack' ? OKP : { ok: false, why: '只能对应攻击伤害' },
-    run: async ({ st, io, p, card, attacker }) => {
-      const own = st.weaponOf(p);
-      const foe = attacker != null ? st.weaponOf(attacker) : null;
-      const ownAtk = own != null ? st.cards[own].atk : st.p[p].baseAtk;
-      const foeAtk = attacker != null
-        ? foe != null
-          ? st.cards[foe].atk
-          : st.p[attacker].baseAtk
-        : 0;
+    run: async ({ st, io, p, card, attacker, combo }) => {
+      const ownAtk = attackPower(st, p);
+      const foeAtk = attacker != null ? attackPower(st, attacker) : 0;
       const dmg = ownAtk + foeAtk;
-      st.say(`【借力打力】免疫该攻击伤害，反击 ${ownAtk}+${foeAtk}=${dmg}`);
+      st.say(`【借力打力】免疫该攻击伤害，双方总攻击力 ${ownAtk}+${foeAtk}=${dmg}`);
+      if (combo === true) st.say('【借力打力】连击：此伤害获得贯通');
       await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, dmg, {
         kind: 'attack',
-        trample: st.playedThisTurnBy[p].some((n) => n !== st.name(card)), // 连击：获得贯通
+        trample: combo === true, // 连击：获得贯通（选牌时已冻结）
         source: card,
       });
       return true;

@@ -2676,6 +2676,9 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       labels.push(`【${st.name(c2)}】${def2.text}`);
     }
     if (pool.length === 0) return false;
+    // 连击判据在"选牌那一刻"冻结，和 link.payload.combo 同口径；
+    // 伤害结算期间可能有同连锁的后续出牌，实时读会白给贯通/加伤。
+    const combo = st.playedThisTurnBy[victim].length > 0;
     const picked = await this.io.askPick(victim, {
       title: `P${victim} 将受到 ${amount} 点伤害，可以发动免疫`,
       cards: pool,
@@ -2710,7 +2713,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     st.say(`P${victim} 发动【${st.name(c)}】试图免疫 ${amount} 点伤害`);
     let canceled = false;
     try {
-      canceled = await def.run({ st, io: this.io, p: victim, card: c, amount, opts, attacker, jushen });
+      canceled = await def.run({ st, io: this.io, p: victim, card: c, amount, opts, attacker, jushen, combo });
     } finally {
       if (fromHand && st.cards[c].zone === "chain") {
         if (st.hasKw(c, "回响") && !st.cards[c].echoUsed) {

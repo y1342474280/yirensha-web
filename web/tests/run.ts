@@ -5,7 +5,7 @@
 
 import { Engine, attackTargets, canAttackOutOfTurn, canPlay, canPlayAtPoint, canUseActive, costOf, speedOf, upgradeNote } from '../src/core/rules';
 import { canPlayReactive, timingOf } from '../src/core/timing';
-import { IMPLEMENTED, EFFECTS, damageTargets } from '../src/core/effects';
+import { IMPLEMENTED, EFFECTS, PREVENTS, damageTargets } from '../src/core/effects';
 import { dealDamage, healPlayer } from '../src/core/combat';
 import { ferry, rollFortune, scry, xiaYuKeDiscard } from '../src/core/fortune';
 import { isSecretTo } from '../src/core/view';
@@ -87,8 +87,11 @@ class ScriptedIO implements EngineIO {
   }
   /** 最近一次选牌询问的上下文（验"对手手牌保密"：标签里不能有具体牌名） */
   lastPickCtx: PickCtx | null = null;
+  /** 每次选牌询问的上下文（验"逐张询问/每问都排除已选类型"） */
+  pickCtxs: PickCtx[] = [];
   async askPick(_p: PlayerId, c: PickCtx): Promise<CardId[]> {
     this.lastPickCtx = c;
+    this.pickCtxs.push(c);
     const q = this.picks.shift();
     return q ?? c.cards.slice(0, c.min);
   }
@@ -8777,6 +8780,46 @@ console.log('\n【P1 · 第三批卡面审计修复】');
     eq('乌从欲：基础 3 + 无名剑 5 = 攻击力 8 → 11 伤害', eng.st.p[1].hp, 29);
   }
 
+  // 借力打力：连击用"选牌那一刻"的快照；同一连锁后续出牌不能白给贯通。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].baseAtk = 3;
+    eng.st.p[1].baseAtk = 3;
+    const [w] = give(eng, 0, '无名剑');
+    eng.st.placeToField(w, 0);
+    eng.st.p[1].armor = 2;
+    // 模拟同一连锁里、选牌之后又打出的牌：实时读会误判为连击。
+    eng.st.playedThisTurnBy[0].push('星陨');
+    const card = mint(eng, 0, '借力打力');
+    await PREVENTS['借力打力'].run({
+      st: eng.st,
+      io,
+      p: 0,
+      card,
+      amount: 11,
+      opts: { kind: 'attack' },
+      attacker: 1,
+      combo: false,
+    });
+    ok('借力打力：后续出牌不影响已冻结的连击判定', !eng.st.log.some((l) => l.includes('连击：此伤害获得贯通')));
+    eq('借力打力：总攻击力 8+3=11，护甲 2 后掉 9 血', eng.st.p[1].hp, 31);
+  }
+  {
+    const { eng, io } = fresh();
+    const card = mint(eng, 0, '借力打力');
+    await PREVENTS['借力打力'].run({
+      st: eng.st,
+      io,
+      p: 0,
+      card,
+      amount: 1,
+      opts: { kind: 'attack' },
+      attacker: 1,
+      combo: true,
+    });
+    ok('借力打力：combo=true 时战报写明获得贯通', eng.st.log.some((l) => l.includes('连击：此伤害获得贯通')));
+  }
+
   // 地巫祝：满血方的溢出治疗转成等量易伤（不能只看战报）。
   {
     const { eng } = fresh();
@@ -8845,7 +8888,7 @@ console.log('\n【P1 · 第三批卡面审计修复】');
 
   // 分岔路口·圆满：逐张询问不同类型，不能先选同类型再静默丢弃。
   {
-    const { eng } = fresh();
+    const { eng, io } = fresh();
     eng.st.p[0].energy = 9;
     for (const n of ['星陨', '无名剑', '万毒菱华']) {
       const c = mint(eng, 0, n);
@@ -8856,6 +8899,17 @@ console.log('\n【P1 · 第三批卡面审计修复】');
     const types = new Set(eng.st.p[0].hand.map((c) => eng.st.category(c)));
     eq('分岔路口·圆满：最多 3 张且各不相同', eng.st.p[0].hand.length, 3);
     eq('分岔路口·圆满：三种类型都不同', types.size, 3);
+    // 逐张询问：先选的类型必须从下一问的候选里消失，否则会重复选同类型。
+    eq('分岔路口·圆满：被逐张询问 3 次', io.pickCtxs.length, 3);
+    for (let i = 1; i < io.pickCtxs.length; i++) {
+      const pickedBefore = new Set(
+        io.pickCtxs.slice(0, i).map((c) => eng.st.category(c.cards[0])),
+      );
+      ok(
+        `分岔路口·圆满：第 ${i + 1} 问不再提供已选类型`,
+        !io.pickCtxs[i].cards.some((c) => pickedBefore.has(eng.st.category(c))),
+      );
+    }
   }
 
   // 鹤冲天：dur=0 的状态不移入、不参与加伤；实际留场数才加伤。

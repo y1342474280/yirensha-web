@@ -7,12 +7,22 @@
 
 import type { EngineIO } from '../io';
 import { hiddenHandLabels } from '../io';
+import { heroAtkBonus } from '../heroMods';
 import type { GameState } from '../state';
 import type { CardId, PlayerId } from '../types';
 
 /** 某方墓地里的牌 */
 export const graveOf = (st: GameState, p: PlayerId): CardId[] =>
   st.p[p].grave.filter((c) => st.cards[c].zone === 'grave');
+
+/**
+ * 总攻击力 = 基础攻击力 + 浴血 + 武器攻击力（docs/rules/英雄.md）。
+ * 乌从欲、借力打力等所有读"攻击力"的卡共用这一处，不再各写一份。
+ */
+export function attackPower(st: GameState, p: PlayerId): number {
+  const w = st.weaponOf(p);
+  return st.p[p].baseAtk + heroAtkBonus(st, p) + (w != null ? st.cards[w].atk : 0);
+}
 
 /** 圆满：三类等阶全满 3 阶，**计入临时提升**（潜能爆发那类，v2.3 明确） */
 export function isYuanman(st: GameState, p: PlayerId): boolean {
