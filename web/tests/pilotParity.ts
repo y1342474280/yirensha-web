@@ -323,5 +323,161 @@ export async function pilotSnapshots(): Promise<ScenarioSnap[]> {
     out.push(snap('无畏·余烬（事后补回 6 点）', eng, io));
   }
 
+  // ---------------------------------------------------------------- 第一批（只挂 main）
+  // 以下 15 张在迁移前只有 EFFECTS 一个入口，剧本都只做"最小可观察动作"。
+  // ---------------------------------------------------------------- 鲜血革命
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '鲜血革命');
+    await eng.playCard(x);
+    out.push(snap('鲜血革命·主效果（自伤 5 + 对敌 10）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 穷兵黩武
+  // 双方依次弃牌，need 每轮 +1；手牌耗尽后各受 12 伤害。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    give(eng, 0, '星陨', 2);
+    give(eng, 0, '激发');
+    give(eng, 1, '星陨', 2);
+    give(eng, 1, '激发');
+    const [x] = give(eng, 0, '穷兵黩武');
+    await eng.playCard(x);
+    out.push(snap('穷兵黩武·主效果（弃牌递增 + 12 伤害）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 精挑细选
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    give(eng, 0, '星陨');
+    give(eng, 0, '激发');
+    give(eng, 0, '冰蟾毒息');
+    const [x] = give(eng, 0, '精挑细选');
+    await eng.playCard(x);
+    out.push(snap('精挑细选·主效果（洗回 2 抽 3）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 流云索阴
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '流云索阴');
+    await eng.playCard(x);
+    out.push(snap('流云索阴·主效果（双方送墓 4）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 福运昌隆
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '福运昌隆');
+    await eng.playCard(x);
+    out.push(snap('福运昌隆·主效果（抽 2 + 运势阈值）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 福祸相依
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    give(eng, 0, '无名剑');
+    const [x] = give(eng, 0, '福祸相依');
+    await eng.playCard(x);
+    out.push(snap('福祸相依·主效果（弃 1 + 运势 4）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 兼相爱
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '兼相爱');
+    await eng.playCard(x);
+    out.push(snap('兼相爱·主效果（双方抽 1 回 4 + 运势 5）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 提萃
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '提萃');
+    await eng.playCard(x);
+    out.push(snap('提萃·主效果（三选一入手上墓）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 盛放
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '盛放');
+    await eng.playCard(x);
+    out.push(snap('盛放·主效果（抽 3 + 手牌数护甲）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 万里挑一·天灵根
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '万里挑一·天灵根');
+    await eng.playCard(x);
+    out.push(snap('万里挑一·天灵根·主效果（上限 +1 获得 3）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 冰蟾毒息
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '冰蟾毒息');
+    await eng.playCard(x);
+    out.push(snap('冰蟾毒息·主效果（对手灵能上限 -1）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 锤炼
+  // 先装备白板武器，再锤炼：攻击 +2 并抽 1。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [w] = give(eng, 0, '无名剑');
+    await eng.playCard(w);
+    const [x] = give(eng, 0, '锤炼');
+    await eng.playCard(x);
+    out.push(snap('锤炼·主效果（武器 +2 并抽 1）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 开悟禅杖
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '开悟禅杖');
+    await eng.playCard(x);
+    out.push(snap('开悟禅杖·主效果（装备时抽 2）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 转珠舸
+  // 先放两张状态牌到双方场上，再交换位置。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const a = mint(eng, 0, '安如山');
+    eng.st.placeToField(a, 0);
+    const b = mint(eng, 1, '冰蟾毒息');
+    eng.st.placeToField(b, 1);
+    const [x] = give(eng, 0, '转珠舸');
+    await eng.playCard(x);
+    out.push(snap('转珠舸·主效果（交换两张状态牌）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 否极泰来
+  // 压轴/回响。运势 6 成功则治疗 15 + 抽 2；失败则自伤 5 + 回 1 灵能。
+  // 剧本固定同一随机种子，录基线时是哪一支就固定是哪一支。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [f] = give(eng, 0, '否极泰来');
+    await eng.playCard(f);
+    out.push(snap('否极泰来·主效果（运势判定 + 回响回手）', eng, io));
+  }
+
   return out;
 }

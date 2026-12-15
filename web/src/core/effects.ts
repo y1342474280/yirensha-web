@@ -694,27 +694,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     st.say(`【后手】恢复所有灵能并抽到上限 ${st.p[p].handLimit}（补 ${drawN} 张）`);
   },
 
-  /** 本局灵能上限永久 +1，获得 3 点灵能（获得，可超额） */
-  async 万里挑一·天灵根({ st, link }) {
-    const p = link.caster;
-    st.p[p].energyMax += 1;
-    st.gainEnergy(p, 3);
-    st.say(`【万里挑一·天灵根】灵能上限永久 +1（现 ${st.p[p].energyMax}），获得 3 点灵能 → ${st.p[p].energy}`);
-  },
-
-  /**
-   * 灵能上限 −1（永久），并同步当前灵能不超过新上限。
-   *
-   * ⚠ 这是减益卡：落在**对手**状态区，扣的必须是对手的上限。
-   *   早先读 `link.caster`，结果每次都是发动者自己 −1。
-   */
-  async 冰蟾毒息({ st, link }) {
-    const p = (link.payload?.placeTo as PlayerId | undefined) ?? other(link.caster);
-    st.p[p].energyMax = Math.max(0, st.p[p].energyMax - 1);
-    st.p[p].energy = Math.min(st.p[p].energy, st.p[p].energyMax);
-    st.say(`【冰蟾毒息】对方灵能上限 −1（现 ${st.p[p].energyMax}）`);
-  },
-
   /** 造成 8 伤害；连击（本回合已打出过别的牌）额外恢复 1 灵能 */
   async 轻雷落({ st, io, link }) {
     const p = link.caster;
@@ -1063,90 +1042,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     }
   },
 
-  /**
-   * 瞬发。将自己一张牌送去墓地。运势 4：抽两张牌。
-   */
-  async 福祸相依({ st, io, link }) {
-    const p = link.caster;
-    // "将自己一张牌"没限定区域 —— 手牌和场上都能送，问玩家
-    const pool = [...st.p[p].hand, ...st.p[p].field];
-    if (pool.length === 0) {
-      st.say('【福祸相依】自己没有可送去墓地的牌');
-    } else {
-      const picked = await io.askPick(p, {
-        title: '【福祸相依】将自己一张牌送去墓地',
-        cards: pool,
-        labels: pool.map((c) => st.name(c)),
-        min: 1,
-        max: 1,
-        optional: false,
-      });
-      const c = picked[0] ?? pool[0];
-      st.toGrave(c);
-      st.say(`【福祸相依】【${st.name(c)}】送去墓地`);
-    }
-    const r = await rollFortune(st, io, p, 4, { label: '福祸相依' });
-    if (r.success) {
-      st.draw(p, 2);
-      st.say('【福祸相依】抽 2 张牌');
-    }
-  },
-
-  /**
-   * 抽 2 张牌。运势 4，恢复 6 点生命。运势 6，引渡：1。
-   * 两个阈值共用一次判定（卡面没写"再次进行运势判定"）。
-   */
-  async 福运昌隆({ st, io, link }) {
-    const p = link.caster;
-    st.draw(p, 2);
-    st.say('【福运昌隆】抽 2 张牌');
-    const r = await rollFortune(st, io, p, 4, { label: '福运昌隆' });
-    if (r.final >= 4) {
-      healPlayer(st, p, 6);
-      st.say('【福运昌隆】运势 ≥4，恢复 6 点生命');
-    }
-    if (r.final >= 6) {
-      st.say('【福运昌隆】运势 ≥6，引渡');
-      await ferry(st, p, 1, io);
-    }
-  },
-
   /* ------------------------------------------------ 运势批（2026-10-20） */
-
-  /**
-   * 瞬发。双方抽一张牌，恢复 4 点生命值。运势 5，自己额外抽一张牌并获得 1 点灵能。
-   */
-  async 兼相爱({ st, io, link }) {
-    const p = link.caster;
-    for (const q of [0, 1] as PlayerId[]) st.draw(q, 1);
-    st.say('【兼相爱】双方各抽 1 张牌');
-    for (const q of [0, 1] as PlayerId[]) healPlayer(st, q, 4);
-    st.say('【兼相爱】双方各恢复 4 点生命');
-    const r = await rollFortune(st, io, p, 5, { label: '兼相爱' });
-    if (r.success) {
-      st.draw(p, 1);
-      st.gainEnergy(p, 1);
-      st.say('【兼相爱】运势 ≥5：自己额外抽 1 张并获得 1 点灵能');
-    }
-  },
-
-  /**
-   * 压轴，回响。受到 5 点伤害并恢复 1 点灵能。
-   * 运势 6：**改为**恢复 15 点生命值并抽 2 张牌（不是追加，是替换）。
-   */
-  async 否极泰来({ st, io, link }) {
-    const p = link.caster;
-    const r = await rollFortune(st, io, p, 6, { label: '否极泰来' });
-    if (r.success) {
-      healPlayer(st, p, 15);
-      st.draw(p, 2);
-      st.say('【否极泰来】运势 6：改为恢复 15 点生命并抽 2 张牌');
-      return;
-    }
-    await dealDamage(st, io, p, { kind: 'hero', player: p }, 5, { kind: 'spell', source: link.card ?? undefined });
-    st.gainEnergy(p, 1);
-    st.say('【否极泰来】受到 5 点伤害并恢复 1 点灵能');
-  },
 
   /**
    * 对对方造成 3 伤害；运势 4 则再造成 3 伤害并**再次判定**，最多触发三次。
@@ -1427,29 +1323,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     }
   },
 
-  /** 将两张牌洗回牌堆，抽取三张牌 */
-  async 精挑细选({ st, io, link }) {
-    const p = link.caster;
-    const hand = [...st.p[p].hand];
-    if (hand.length > 0) {
-      const n = Math.min(2, hand.length);
-      const picked = await io.askPick(p, {
-        title: `【精挑细选】选择 ${n} 张洗回牌堆`,
-        cards: hand,
-        labels: hand.map((c) => st.name(c)),
-        min: n,
-        max: n,
-        optional: false,
-      });
-      const back = picked.length > 0 ? picked : hand.slice(0, n);
-      for (const c of back) st.place(c, 'deck', p);
-      st.rng.shuffle(st.p[p].deck);
-      st.say(`【精挑细选】${back.length} 张洗回牌堆`);
-    }
-    st.draw(p, 3);
-    st.say('【精挑细选】抽 3 张牌');
-  },
-
   /** 获得 6 点护甲，对对方造成等同**当前护甲值**的伤害 */
   async 以守为攻({ st, io, link }) {
     const p = link.caster;
@@ -1646,78 +1519,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     }
   },
 
-  /** 抽 3 张，获得等同当前手牌数量的护甲 */
-  async 盛放({ st, link }) {
-    const p = link.caster;
-    st.draw(p, 3);
-    const n = st.p[p].hand.length;
-    grantArmor(st, p, n);
-    st.say(`【盛放】抽 3 张，手牌 ${n} 张 → 获得 ${n} 点护甲`);
-  },
-
-  /** 对自己造成 5 伤害，再对对方造成 10 伤害；连击：自己免疫这 5 点伤害 */
-  async 鲜血革命({ st, io, link }) {
-    const p = link.caster;
-    if (st.playedThisTurn.length > 1) {
-      st.say('【鲜血革命】连击：免疫对自己的 5 点伤害');
-    } else {
-      await dealDamage(st, io, p, { kind: 'hero', player: p }, 5, {
-        kind: 'spell',
-        source: link.card,
-      });
-    }
-    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 10), 10, {
-      kind: 'spell',
-      source: link.card,
-    });
-  },
-
-  /** 查看牌堆顶三张，选一张加入手牌，其余送去墓地 */
-  async 提萃({ st, io, link }) {
-    const p = link.caster;
-    const n = Math.min(3, st.p[p].deck.length);
-    if (n === 0) {
-      st.say('【提萃】牌堆为空');
-      return;
-    }
-    const viewed = st.p[p].deck.splice(0, n);
-    const picked = await io.askPick(p, {
-      title: '【提萃】选择 1 张加入手牌',
-      cards: viewed,
-      labels: viewed.map((c) => `${st.name(c)}（${st.effectiveTier(c)} 阶）`),
-      min: 1,
-      max: 1,
-      optional: false,
-    });
-    const c = picked[0] ?? viewed[0];
-    st.place(c, 'hand', p);
-    for (const x of viewed) if (x !== c) st.toGrave(x);
-    st.say(`【提萃】将【${st.name(c)}】加入手牌，其余 ${viewed.length - 1} 张送去墓地`);
-  },
-
-  /** 选择敌我场上两张状态牌，交换它们的位置（归属随场上控制者规则改变） */
-  async 转珠舸({ st, io, link }) {
-    const pool = [...st.statusesOf(0), ...st.statusesOf(1)];
-    if (pool.length < 2) {
-      st.say('【转珠舸】场上状态牌不足 2 张，效果不成立');
-      return;
-    }
-    const picked = await io.askPick(link.caster, {
-      title: '【转珠舸】选择两张状态牌交换位置',
-      cards: pool,
-      labels: pool.map((c) => `P${st.cards[c].zoneOwner}【${st.name(c)}】`),
-      min: 2,
-      max: 2,
-      optional: false,
-    });
-    const [a, b] = picked.length >= 2 ? picked : pool.slice(0, 2);
-    const pa = st.cards[a].zoneOwner;
-    const pb = st.cards[b].zoneOwner;
-    st.place(a, 'field', pb);
-    st.place(b, 'field', pa);
-    st.say(`【转珠舸】交换【${st.name(a)}】（→ P${pb}）与【${st.name(b)}】（→ P${pa}）`);
-  },
-
   /** 延长或减少指定状态牌 2 回合；减到 0 以下当场送入墓地 */
   async '刻刻！'({ st, io, link }) {
     const pool = [...st.statusesOf(0), ...st.statusesOf(1)];
@@ -1859,12 +1660,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
   /** 5/2 白板武器（卡面只有风味文字） */
   async 无名剑({ st }) {
     st.say('【无名剑】5/2 白板武器，无附加效果');
-  },
-
-  /** 瞬发。装备时抽 2 张牌 */
-  async 开悟禅杖({ st, link }) {
-    st.draw(link.caster, 2);
-    st.say('【开悟禅杖】装备时抽 2 张牌');
   },
 
   /** 攻击时若对方场上没有状态牌和装备牌，额外造成 2 伤害（钩子见 rules.resolveAttack） */
@@ -2054,58 +1849,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
       for (const c of a) st.place(c, 'hand', opp);
       for (const c of b) st.place(c, 'hand', p);
       st.say('【乾坤逆转·圆满】双方手牌互换');
-    }
-  },
-
-  /** 双方依次弃置任意数量手牌，每次 +1；放弃者受到 12 伤害 */
-  async 穷兵黩武({ st, io, link }) {
-    const p = link.caster;
-    // R-25：从回合玩家开始，而不是从施法者开始。
-    const order: PlayerId[] = [st.active, other(st.active)];
-    let need = 1;
-    // 没有四轮上限。每轮双方使用相同的 need；轮末仍有人成功弃牌就 +1。
-    // 若整轮无人弃牌（拒绝或手牌不足），结束，避免 0 手牌无限自动受伤。
-    for (;;) {
-      let acted = false;
-      for (const q of order) {
-        if (st.gameOver != null) continue;
-        const hand = [...st.p[q].hand];
-        if (hand.length < need) {
-          for (const c of hand) st.toGrave(c);
-          await dealDamage(st, io, p, { kind: 'hero', player: q }, 12, {
-            kind: 'spell',
-            source: link.card,
-          });
-          st.say(`【穷兵黩武】P${q} 手牌不足 ${need} 张，弃到 0，不再询问，受到 12 伤害`);
-          continue;
-        }
-        const idx = await io.askChoice(q, {
-          title: `【穷兵黩武】弃置 ${need} 张手牌？`,
-          options: [`弃置 ${need} 张`, '不弃置（受到 12 伤害）'],
-          hints: [`手牌 ${hand.length} 张`, `当前需要 ${need} 张`],
-        });
-        if (idx !== 0) {
-          await dealDamage(st, io, p, { kind: 'hero', player: q }, 12, {
-            kind: 'spell',
-            source: link.card,
-          });
-          st.say(`【穷兵黩武】P${q} 选择不弃置 → 受到 12 伤害`);
-          continue;
-        }
-        const picked = await io.askPick(q, {
-          title: `【穷兵黩武】弃置 ${need} 张手牌`,
-          cards: hand,
-          labels: hand.map((c) => st.name(c)),
-          min: need,
-          max: need,
-          optional: false,
-        });
-        const take = picked.length === need ? picked : hand.slice(0, need);
-        for (const c of take) st.toGrave(c);
-        acted = true;
-      }
-      if (!acted) break;
-      need += 1;
     }
   },
 
@@ -2351,19 +2094,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     st.say(`【捕风捉影】获得对方 ${n} 张手牌`);
   },
 
-  /** 武器攻击 +2，抽一张牌 */
-  async 锤炼({ st, link }) {
-    const p = link.caster;
-    const w = st.weaponOf(p);
-    if (w != null) {
-      st.cards[w].atk += 2;
-      st.say(`【锤炼】【${st.name(w)}】攻击 +2 → ${st.cards[w].atk}`);
-    } else {
-      st.say('【锤炼】自己没有武器，仅抽 1 张');
-    }
-    st.draw(p, 1);
-  },
-
   /** 除外对手牌堆顶 2 张，造成 5+2×其中法术数 的伤害 */
   async 香俱沉({ st, io, link }) {
     const p = link.caster;
@@ -2379,22 +2109,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     st.say(`【香俱沉】除外对方牌堆顶 2 张（法术 ${spells} 张）→ ${dmg} 点伤害`);
     const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
-  },
-
-  /** 双方各将牌顶 4 张送去墓地，自己恢复其中法术牌数量之和的生命 */
-  async 流云索阴({ st, link }) {
-    const p = link.caster;
-    let spells = 0;
-    for (const q of [0, 1] as PlayerId[]) {
-      for (let i = 0; i < 4; i++) {
-        const c = st.p[q].deck.shift();
-        if (c == null) break;
-        if (st.category(c) === 'spell') spells += 1;
-        st.toGrave(c);
-      }
-    }
-    healPlayer(st, p, spells);
-    st.say(`【流云索阴】双方各送墓 4 张，其中法术 ${spells} 张 → 恢复 ${spells} 点生命`);
   },
 
   /** 对方发起攻击时取消本次攻击，且本回合对方不能再攻击 */

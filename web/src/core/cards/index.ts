@@ -14,19 +14,50 @@ import type { Requirement } from '../requires';
 import type { Timing } from '../timing';
 import type { CardModule } from './spec';
 
+import { bingChanDuXi } from './pilot/bingchanduxi';
+import { chuiLian } from './pilot/chuilian';
+import { fouJiTaiLai } from './pilot/foujitailai';
+import { fuHuoXiangYi } from './pilot/fuhuoxiangyi';
+import { fuYunChangLong } from './pilot/fuyunchanglong';
+import { jianXiangAi } from './pilot/jianxiangai';
+import { jingTiaoXiXuan } from './pilot/jingtiaoxixuan';
+import { kaiWuChanZhang } from './pilot/kaiwuchanzhang';
+import { liuYunSuoYin } from './pilot/liuyunsuoyin';
+import { qiongBingDuMo } from './pilot/qiongbingdumo';
+import { shengFang } from './pilot/shengfang';
 import { shangXinQiHua } from './pilot/shangxinqihua';
+import { tiCui } from './pilot/ticui';
+import { wanLiTiaoYiTianLingGen } from './pilot/wanlitiaoyitianlinggen';
 import { wuWei } from './pilot/wuwei';
+import { xianXueGeMing } from './pilot/xianxuegeming';
 import { xingChenQiYuan } from './pilot/xingchenqiyuan';
 import { xingYun } from './pilot/xingyun';
 import { yinXueJian } from './pilot/yinxuejian';
+import { zhuanZhuGe } from './pilot/zhuanzhuge';
 
-/** 已迁移为模块的卡（P1 试点的全部范围） */
+/** 已迁移为模块的卡（P1 试点 + 第一批只挂 main 的卡） */
 export const CARD_MODULES: readonly CardModule[] = [
   xingYun,
   xingChenQiYuan,
   yinXueJian,
   shangXinQiHua,
   wuWei,
+  // 第一批（只挂 main）
+  xianXueGeMing,
+  qiongBingDuMo,
+  jingTiaoXiXuan,
+  liuYunSuoYin,
+  fuYunChangLong,
+  fuHuoXiangYi,
+  jianXiangAi,
+  tiCui,
+  shengFang,
+  wanLiTiaoYiTianLingGen,
+  bingChanDuXi,
+  chuiLian,
+  kaiWuChanZhang,
+  zhuanZhuGe,
+  fouJiTaiLai,
 ];
 
 export const CARD_MODULE_NAMES: ReadonlySet<string> = new Set(CARD_MODULES.map((m) => m.name));
