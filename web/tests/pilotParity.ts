@@ -530,5 +530,157 @@ export async function pilotSnapshots(): Promise<ScenarioSnap[]> {
     out.push(snap('否极泰来·成功支（运势 6：回 15 + 抽 2）', eng, io));
   }
 
+  // ---------------------------------------------------------------- P1 第三批（只挂 main）
+  // ---------------------------------------------------------------- 同心
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    eng.st.p[1].tiers = { spell: 3, equip: 0, status: 0 };
+    const [x] = give(eng, 0, '同心');
+    await eng.playCard(x);
+    out.push(snap('同心·主效果（双方各升一阶）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 分岔路口
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    const [x] = give(eng, 0, '分岔路口');
+    await eng.playCard(x);
+    out.push(snap('分岔路口·主效果（占卜 3 选 1）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 地巫祝
+  // 对方满血：溢出的 6 点治疗转成等量易伤。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].hp = 30;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    const [x] = give(eng, 0, '地巫祝');
+    await eng.playCard(x);
+    out.push(snap('地巫祝·主效果（回 6，溢出转易伤）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 正始两仪·帝观元
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    give(eng, 0, '星陨', 2);
+    const [oppCard] = give(eng, 1, '激发');
+    io.picks.push([oppCard]);
+    const [x] = give(eng, 0, '正始两仪·帝观元');
+    await eng.playCard(x);
+    out.push(snap('帝观元·主效果（交手牌后选暗置部分）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 无名剑
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '无名剑');
+    await eng.playCard(x);
+    out.push(snap('无名剑·主效果（白板武器上场）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 调杼柚
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    give(eng, 0, '星陨');
+    give(eng, 0, '激发');
+    const [x] = give(eng, 0, '调杼柚');
+    await eng.playCard(x);
+    out.push(snap('调杼柚·主效果（两张手牌调换）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 碎刃通神
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '碎刃通神');
+    await eng.playCard(x);
+    out.push(snap('碎刃通神·主效果（献祭槽换攻击 +4）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 浮光掠影
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '浮光掠影');
+    await eng.playCard(x);
+    out.push(snap('浮光掠影·主效果（抽 1 + 5 伤）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 轻雷落
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '轻雷落');
+    await eng.playCard(x);
+    out.push(snap('轻雷落·主效果（8 伤）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 剔骨
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '剔骨');
+    await eng.playCard(x);
+    out.push(snap('剔骨·主效果（5 伤）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 乌从欲
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '乌从欲');
+    await eng.playCard(x);
+    out.push(snap('乌从欲·主效果（3+攻击力 伤害）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 以守为攻
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '以守为攻');
+    await eng.playCard(x);
+    out.push(snap('以守为攻·主效果（6 护甲 + 等量伤害）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 馈赠
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const [x] = give(eng, 0, '馈赠');
+    await eng.playCard(x);
+    out.push(snap('馈赠·主效果（对方抽 1 + 8 伤）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 一瞬焚心·鹤冲天
+  // 墓地放一张带「易伤」的非法术牌，覆盖"移到场上 + 数量加伤"。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    const v = mint(eng, 0, '南疆毒囊');
+    eng.st.toGrave(v);
+    const [x] = give(eng, 0, '一瞬焚心·鹤冲天');
+    await eng.playCard(x);
+    out.push(snap('鹤冲天·主效果（易伤牌回场 + 加伤）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 枯荣乙木神光
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    const [x] = give(eng, 0, '枯荣乙木神光');
+    await eng.playCard(x);
+    out.push(snap('枯荣乙木神光·主效果（10 伤 + 延迟回血）', eng, io));
+  }
+
   return out;
 }
