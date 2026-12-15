@@ -1,0 +1,88 @@
+/* ============================================================
+   基础层：重置、页面底、滚动条、可访问性
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background:
+    radial-gradient(120% 90% at 50% -20%, rgba(46, 78, 110, .28), transparent 58%),
+    radial-gradient(90% 70% at 50% 115%, rgba(20, 38, 58, .42), transparent 60%),
+    linear-gradient(180deg, #05080e, #070d17 42%, #050910);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled { cursor: not-allowed; }
+
+a { color: var(--gold); }
+
+img { display: block; max-width: 100%; }
+
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+
+::selection { background: var(--gold-soft); color: var(--text); }
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* 滚动条：细、暗、不抢视线 */
+* { scrollbar-width: thin; scrollbar-color: rgba(217, 180, 106, .22) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: rgba(217, 180, 106, .22); border-radius: 8px; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(217, 180, 106, .36); }
+*::-webkit-scrollbar-track { background: transparent; }
+
+.hide { display: none !important; }
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+}

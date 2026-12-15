@@ -39,6 +39,10 @@ import { NetClient } from '../net/client';
 import { AskKind, AnswerValue } from '../net/protocol';
 import { openRulebook } from './rules';
 import { CARD_RATIO, cardImgHtml, preloadCardArtQueue, allCardArtNames } from './cardArt';
+import { buildDuelVM } from './view/model';
+import { composeDuel } from './view/duel';
+import { mountShell, patchRegions } from './view/mount';
+import { renderDisconnected, renderWaiting } from './view/lobby';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -169,6 +173,10 @@ export class UI {
   private highestTurnSeen = 0;
   private artPreloadStarted = false;
   private openingArtReady: Promise<void> = Promise.resolve();
+  /** ?ui=legacy 回退到旧渲染（旧主题按需注入）。 */
+  private readonly legacy = new URLSearchParams(location.search).get('ui') === 'legacy';
+  /** 新渲染的页面壳只挂一次，之后按区域打补丁。 */
+  private shellMounted = false;
 
   constructor() {
     this.root = document.getElementById('app')!;
@@ -442,7 +450,88 @@ export class UI {
 
   // -------------------------------------------------------------- 渲染
 
+  /**
+   * 渲染入口（P4 新版）。
+   *
+   * 页面壳只在首帧挂载，之后按 `[data-region]` 增量替换：
+   * 手牌 / 场地 / 战报各自有签名缓存，没变化的区域不碰 DOM，
+   * 卡图不会因为一次状态刷新被重建（旧版全量 innerHTML 的主要问题）。
+   */
   render(): void {
+    if (this.legacy) {
+      this.renderLegacy();
+      return;
+    }
+    if (this.net && !this.net.view) {
+      this.renderWaitingScreen();
+      return;
+    }
+    if (this.netClosed) {
+      this.root.innerHTML = renderDisconnected();
+      this.shellMounted = false;
+      const again = this.root.querySelector<HTMLButtonElement>('#ncreconnect');
+      if (again) again.onclick = () => location.reload();
+      const home = this.root.querySelector<HTMLButtonElement>('#nchome');
+      if (home) home.onclick = () => this.goHome();
+      return;
+    }
+    const st = this.st;
+    if (st.turn <= 1 && this.highestTurnSeen > 2) {
+      this.introPlayed = false;
+      this.artPreloadStarted = false;
+      this.openingArtReady = Promise.resolve();
+      document.querySelectorAll('.duel-intro').forEach((el) => el.remove());
+      this.shellMounted = false;
+    }
+    this.highestTurnSeen = Math.max(this.highestTurnSeen, st.turn);
+    if (this.juezhiConfirm != null && !this.juezhiIsReady(this.juezhiConfirm)) {
+      this.juezhiConfirm = null;
+    }
+    const drawEvents = this.takeDrawEvents(st);
+    this.detectPlayReveals(st);
+    if (this.modalOpen && !this.resonPending) return;
+
+    const vm = buildDuelVM({
+      st,
+      me: this.me,
+      solo: this.solo,
+      pending: this.pending,
+      resonPending: this.resonPending,
+      thinking: this.thinking,
+      aiPlanning: this.aiPlanning,
+      busy: this.busy,
+      handOpen: this.handOpen,
+      logOpen: this.logOpen,
+      juezhiConfirm: this.juezhiConfirm,
+    });
+    const view = composeDuel(vm);
+    if (!this.shellMounted) {
+      mountShell(this.root, view.shell);
+      this.shellMounted = true;
+    }
+    const changed = patchRegions(this.root, view.regions);
+    // 页面壳只挂一次，抽屉开关这类壳级状态要单独同步
+    this.root.querySelector('.lograil')?.classList.toggle('open', vm.logOpen);
+    this.prepareDuelPresentation();
+    this.bindDuelDom(drawEvents, changed);
+  }
+
+  /** 联机等待页（新版）。 */
+  private renderWaitingScreen(): void {
+    this.shellMounted = false;
+    const code =
+      this.net?.room || (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
+    this.root.innerHTML = renderWaiting({ code, link: this.waitLink });
+    const copy = this.root.querySelector<HTMLButtonElement>('#wcopy');
+    if (copy)
+      copy.onclick = () => {
+        void navigator.clipboard?.writeText(this.waitLink).then(() => this.toast('邀请链接已复制'));
+      };
+    const home = this.root.querySelector<HTMLButtonElement>('#whome');
+    if (home) home.onclick = () => this.goHome();
+  }
+
+  renderLegacy(): void {
     // 联机排队中：服务器还没发状态（对手未到 / 还在握手）→ 整屏等待界面
     if (this.net && !this.net.view) {
       this.root.innerHTML = this.waitingHtml();
@@ -624,132 +713,171 @@ export class UI {
 
     this.root.innerHTML = parts.join('');
     this.prepareDuelPresentation();
+    this.bindDuelDom(drawEvents);
+  }
 
-    // 绑定事件
-    // 手牌点击：连锁响应中点可响应的牌 = 响应；否则 = 左侧悬浮完整卡图。
-    // （图像化重构：卡面文字小，靠悬浮卡图看全，出牌经由卡图下方的「打出」。）
-    this.root.querySelectorAll<HTMLElement>('.hand .card').forEach((el) => {
-      const id = Number(el.dataset.card);
-      if (!Number.isInteger(id)) return;
-      el.onclick = () => {
-        // 拖拽松手后浏览器可能补一个 click：别让它再弹预览
-        if (performance.now() < this.suppressClickUntil) return;
-        if (this.pending && el.dataset.play) this.resolveResponse(id);
-        else this.openCardDock(id, true);
-      };
-    });
-    this.bindCardPeek();
-    // 场上格子点击：左侧悬浮完整卡图（「发动」按钮有自己的 data-active 分支）
-    this.root.querySelectorAll<HTMLElement>('[data-fieldcard]').forEach((el) => {
-      el.onclick = () => {
-        const id = Number(el.dataset.fieldcard);
-        if (this.juezhiCanConfirm(id)) {
-          this.juezhiConfirm = id;
-          this.render();
-          return;
-        }
-        this.openCardDock(id, false);
-      };
-    });
-    this.bindHandDrag();
-    this.root.querySelectorAll<HTMLElement>('[data-active]').forEach((el) => {
-      el.onclick = (ev) => {
-        ev.stopPropagation(); // 别让点击冒泡去触发"打出这张牌"
-        const id = Number(el.dataset.active);
-        if (this.juezhiCanConfirm(id)) {
-          this.juezhiConfirm = id;
-          this.render();
-          return;
-        }
-        void this.onActive(id);
-      };
-    });
-    const juezhiYes = this.root.querySelector<HTMLButtonElement>('#juezhi-yes');
-    if (juezhiYes) juezhiYes.onclick = () => void this.confirmJuezhi();
-    const juezhiNo = this.root.querySelector<HTMLButtonElement>('#juezhi-no');
-    if (juezhiNo)
-      juezhiNo.onclick = () => {
-        this.juezhiConfirm = null;
-        this.render();
-      };
-    this.root.querySelectorAll<HTMLElement>('[data-heroskill]').forEach((el) => {
-      el.onclick = () => void this.onHeroSkill(el.dataset.heroskill!);
-    });
-    const atkBtn = this.root.querySelector<HTMLButtonElement>('#atk');
-    if (atkBtn) atkBtn.onclick = () => this.onAttack();
-    const endBtn = this.root.querySelector<HTMLButtonElement>('#end');
-    if (endBtn)
-      endBtn.onclick = () => {
-        // 结束回合也是意图，等服务器下一帧状态
-        this.busy = true;
-        this.render();
-        this.net!.intent('endTurn');
-      };
-    const passBtn = this.root.querySelector<HTMLButtonElement>('#pass');
-    if (passBtn) passBtn.onclick = () => this.resolveResponse(null);
-    this.root.querySelectorAll<HTMLElement>('[data-resp]').forEach((el) => {
-      el.onclick = () => this.resolveResponse(Number(el.dataset.resp));
-    });
-    // 规则入口：随时可查，不打断对局
-    const rulesBtn = this.root.querySelector<HTMLElement>('#rules');
-    if (rulesBtn) rulesBtn.onclick = () => openRulebook();
-    // 时点模式：一键循环 自动 → 手动 → 关闭 → 自动（用户 2026-10-22，默认自动）。
-    // 切换后下一个时点立刻生效（进行中的询问不打断）。这是全桌共享设置，
-    // 交给服务器改并广播，本机等 state 回来。
-    const timing = this.root.querySelector<HTMLElement>('#timing');
-    if (timing)
-      timing.onclick = () => {
-        const mode: 'auto' | 'manual' | 'off' =
-          st.timingMode === 'auto' ? 'manual' : st.timingMode === 'manual' ? 'off' : 'auto';
-        this.net!.intent('timing', undefined, mode);
-      };
+  /**
+   * 对局事件绑定（旧版全量重绘与新版区域补丁共用）。
+   * 传 `changed` 时只重绑变化区域，避免增量渲染下事件重复叠加。
+   */
+  private bindDuelDom(
+    drawEvents: { p: PlayerId; source: PlayerId; card: CardId }[],
+    changed?: Set<string>,
+  ): void {
+    const st = this.st;
+    const bind = (name: string): boolean => changed === undefined || changed.has(name);
 
-    const resonGo = this.root.querySelector<HTMLButtonElement>('#reson-go');
-    if (resonGo) resonGo.onclick = () => this.resolveResonance(true);
-    const resonPass = this.root.querySelector<HTMLButtonElement>('#reson-pass');
-    if (resonPass) resonPass.onclick = () => this.resolveResonance(false);
-    // 手机端战报抽屉的拉手（桌面 display:none，点了也没关系）
-    const logtab = this.root.querySelector<HTMLButtonElement>('#logtab');
-    if (logtab)
-      logtab.onclick = () => {
-        this.logOpen = !this.logOpen;
-        this.render();
-      };
-    const logclose = this.root.querySelector<HTMLButtonElement>('#logclose');
-    if (logclose)
-      logclose.onclick = () => {
-        this.logOpen = false;
-        this.render();
-      };
-    // 墓地 / 除外区 / 牌河按钮：打开查看器
-    this.root.querySelectorAll<HTMLElement>('[data-z]').forEach((el) => {
-      el.onclick = () =>
-        this.openZoneViewer(
-          Number(el.dataset.zp) as PlayerId,
-          el.dataset.z as 'river' | 'grave' | 'banished',
+    if (bind('dock')) {
+      // 手牌点击：连锁响应中点可响应的牌 = 响应；否则 = 悬浮完整卡图。
+      this.root.querySelectorAll<HTMLElement>('.hand .card').forEach((el) => {
+        const id = Number(el.dataset.card);
+        if (!Number.isInteger(id)) return;
+        el.onclick = () => {
+          // 拖拽松手后浏览器可能补一个 click：别让它再弹预览
+          if (performance.now() < this.suppressClickUntil) return;
+          if (this.pending && el.dataset.play) this.resolveResponse(id);
+          else this.openCardDock(id, true);
+        };
+      });
+      this.bindCardPeek();
+      this.bindHandDrag();
+
+      const juezhiYes = this.root.querySelector<HTMLButtonElement>('#juezhi-yes');
+      if (juezhiYes) juezhiYes.onclick = () => void this.confirmJuezhi();
+      const juezhiNo = this.root.querySelector<HTMLButtonElement>('#juezhi-no');
+      if (juezhiNo)
+        juezhiNo.onclick = () => {
+          this.juezhiConfirm = null;
+          this.render();
+        };
+      const atkBtn = this.root.querySelector<HTMLButtonElement>('#atk');
+      if (atkBtn) atkBtn.onclick = () => void this.onAttack();
+      const endBtn = this.root.querySelector<HTMLButtonElement>('#end');
+      if (endBtn)
+        endBtn.onclick = () => {
+          // 结束回合也是意图，等服务器下一帧状态
+          this.busy = true;
+          this.render();
+          this.net!.intent('endTurn');
+        };
+      const passBtn = this.root.querySelector<HTMLButtonElement>('#pass');
+      if (passBtn) passBtn.onclick = () => this.resolveResponse(null);
+      this.root.querySelectorAll<HTMLElement>('[data-resp]').forEach((el) => {
+        el.onclick = () => this.resolveResponse(Number(el.dataset.resp));
+      });
+      const resonGo = this.root.querySelector<HTMLButtonElement>('#reson-go');
+      if (resonGo) resonGo.onclick = () => this.resolveResonance(true);
+      const resonPass = this.root.querySelector<HTMLButtonElement>('#reson-pass');
+      if (resonPass) resonPass.onclick = () => this.resolveResonance(false);
+      // 墓地 / 除外区按钮（右下角）
+      this.root.querySelectorAll<HTMLElement>('.dock [data-z]').forEach((el) => {
+        el.onclick = () =>
+          this.openZoneViewer(
+            Number(el.dataset.zp) as PlayerId,
+            el.dataset.z as 'river' | 'grave' | 'banished',
+          );
+      });
+      // 手牌区：鼠标滚轮横扫翻看
+      const hand = this.root.querySelector<HTMLElement>('.hand');
+      if (hand)
+        hand.addEventListener(
+          'wheel',
+          (ev) => {
+            if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+              ev.preventDefault();
+              hand.scrollLeft += ev.deltaY;
+            }
+          },
+          { passive: false },
         );
-    });
-    // 终局 → 回大厅
-    const goHome = this.root.querySelector<HTMLButtonElement>('#gohome');
-    if (goHome) goHome.onclick = () => this.goHome();
+    }
 
-    // 手牌区：鼠标滚轮横扫翻看（手牌多时不必拖进度条）
-    const hand = this.root.querySelector<HTMLElement>('.hand');
-    if (hand)
-      hand.addEventListener(
-        'wheel',
-        (ev) => {
-          // 纵向滚轮 → 横向滚动；触控板横扫（deltaX）原生就能滚，不拦
-          if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
-            ev.preventDefault();
-            hand.scrollLeft += ev.deltaY;
+    if (bind('stage')) {
+      // 场上格子点击：悬浮完整卡图（「发动」按钮走 data-active 分支）
+      this.root.querySelectorAll<HTMLElement>('[data-fieldcard]').forEach((el) => {
+        el.onclick = () => {
+          const id = Number(el.dataset.fieldcard);
+          if (this.juezhiCanConfirm(id)) {
+            this.juezhiConfirm = id;
+            this.render();
+            return;
           }
-        },
-        { passive: false },
-      );
+          this.openCardDock(id, false);
+        };
+      });
+      this.root.querySelectorAll<HTMLElement>('[data-active]').forEach((el) => {
+        el.onclick = (ev) => {
+          ev.stopPropagation();
+          const id = Number(el.dataset.active);
+          if (this.juezhiCanConfirm(id)) {
+            this.juezhiConfirm = id;
+            this.render();
+            return;
+          }
+          void this.onActive(id);
+        };
+      });
+    }
 
-    const log = this.root.querySelector('#log');
-    if (log) log.scrollTop = log.scrollHeight;
+    if (bind('seats')) {
+      this.root.querySelectorAll<HTMLElement>('[data-heroskill]').forEach((el) => {
+        el.onclick = () => void this.onHeroSkill(el.dataset.heroskill!);
+      });
+      // 牌河按钮
+      this.root.querySelectorAll<HTMLElement>('.rail-left [data-z]').forEach((el) => {
+        el.onclick = () =>
+          this.openZoneViewer(
+            Number(el.dataset.zp) as PlayerId,
+            el.dataset.z as 'river' | 'grave' | 'banished',
+          );
+      });
+    }
+
+    if (bind('top')) {
+      const rulesBtn = this.root.querySelector<HTMLElement>('#rules');
+      if (rulesBtn) rulesBtn.onclick = () => openRulebook();
+      // 时点模式：自动 → 手动 → 关闭 → 自动
+      const timing = this.root.querySelector<HTMLElement>('#timing');
+      if (timing)
+        timing.onclick = () => {
+          const mode: 'auto' | 'manual' | 'off' =
+            st.timingMode === 'auto' ? 'manual' : st.timingMode === 'manual' ? 'off' : 'auto';
+          this.net!.intent('timing', undefined, mode);
+        };
+      const logtab = this.root.querySelector<HTMLButtonElement>('#logtab');
+      if (logtab)
+        logtab.onclick = () => {
+          this.logOpen = !this.logOpen;
+          this.render();
+        };
+      const logclose = this.root.querySelector<HTMLButtonElement>('#logclose');
+      if (logclose)
+        logclose.onclick = () => {
+          this.logOpen = false;
+          this.render();
+        };
+      // 手机端顶栏的牌河快捷键
+      this.root.querySelectorAll<HTMLElement>('.k-top [data-z]').forEach((el) => {
+        el.onclick = () =>
+          this.openZoneViewer(
+            Number(el.dataset.zp) as PlayerId,
+            el.dataset.z as 'river' | 'grave' | 'banished',
+          );
+      });
+    }
+
+    if (bind('gameover')) {
+      const goHome = this.root.querySelector<HTMLButtonElement>('#gohome');
+      if (goHome) goHome.onclick = () => this.goHome();
+    }
+
+    if (bind('sidebar')) {
+      // 增量渲染时 patchRegions 已处理贴底；旧版全量重绘在这里兜底
+      if (changed === undefined) {
+        const log = this.root.querySelector('#log');
+        if (log) log.scrollTop = log.scrollHeight;
+      }
+    }
 
     // 只有已进入末段交接的牌才在重绘后继续隐藏；飞行前段仍保留真实占位。
     for (const anim of this.pendingDrawAnims.values()) {

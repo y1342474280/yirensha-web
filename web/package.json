@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node tools/opt_hero_art.mjs && node tools/gen_hero_art.mjs && esbuild src/main.ts --bundle --format=iife --target=es2020 --outfile=dist/bundle.js",
+    "build": "node tools/build_css.mjs && node tools/opt_hero_art.mjs && node tools/gen_hero_art.mjs && esbuild src/main.ts --bundle --format=iife --target=es2020 --loader:.css=text --outfile=dist/bundle.js",
+    "build:css": "node tools/build_css.mjs",
     "build:worker": "npm run build && node tools/gen_assets.mjs && esbuild src/worker/index.ts --bundle --format=esm --target=es2022 --outfile=dist/worker.js",
     "cards": "python tools/gen_cards.py",
     "cards:clauses": "node tools/gen_card_clauses.mjs",

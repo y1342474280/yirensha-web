@@ -1,0 +1,230 @@
+/* ============================================================
+   响应式：桌面 / 平板 / 手机横屏 / 竖屏闸门
+   手机横屏以 844×390 为基准：触控目标 ≥44px，所有区域必须落在视口内。
+   ============================================================ */
+
+/* ---------------------------------------------------------- 平板横屏 */
+@media (max-width: 1180px) {
+  .k-body { grid-template-columns: 204px minmax(0, 1fr) 222px; gap: 8px; }
+  .field { height: 104px; }
+  .fzonegrid { overflow-x: auto; scrollbar-width: none; }
+  .fzonegrid::-webkit-scrollbar { display: none; }
+  .duel { grid-template-rows: 48px minmax(0, 1fr) 158px; --card-h: 118px; }
+  .docktools { gap: 6px; }
+  .dtzones { grid-template-columns: repeat(2, minmax(52px, 1fr)); }
+  .dkbody { grid-template-columns: 260px minmax(0, 1fr) 320px; }
+  .lobby-shell { grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; }
+}
+
+/* ---------------------------------------------------------- 手机横屏 */
+@media (max-width: 980px) and (orientation: landscape) {
+  body { overflow: hidden; }
+
+  .duel { grid-template-rows: 46px minmax(0, 1fr) 116px; --card-h: 98px; }
+  .k-top { gap: 8px; padding: 0 8px; }
+  .k-wordmark { display: none; }
+  .k-brand { gap: 4px; }
+  .k-seal { width: 24px; height: 24px; font-size: 13px; }
+  .k-turn { gap: 6px; }
+  .k-turn-no { font-size: 10px; }
+  .k-turn-no b { font-size: 15px; }
+  .k-turn-phase { font-size: 10px; padding: 1px 6px; }
+  .k-turn-prio { display: none; }
+  .k-tools { gap: 2px; }
+  .k-river-mini { display: flex; }
+  .k-iconbtn { min-width: var(--tap); min-height: var(--tap); padding: 0 6px; }
+  .k-iconbtn span { display: none; }
+  .k-iconbtn svg { width: 19px; height: 19px; }
+
+  .k-body {
+    grid-template-columns: 148px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 6px;
+    padding: 6px 8px 0;
+  }
+  .rail-left { gap: 5px; }
+  .seat { padding: 5px 6px; gap: 2px; border-radius: 9px; }
+  .pavatar { width: 26px; height: 26px; }
+  .pname { font-size: 11px; }
+  .ptitle { font-size: 9px; }
+  .seat-hand { min-width: 22px; height: 22px; font-size: 11px; }
+  .seat-hand::before { font-size: 7px; }
+  .seat-deck { display: inline-flex; }
+  .hpbar { height: 16px; }
+  .hptxt { line-height: 14px; }
+  .hptxt b { font-size: 12px; }
+  .hptxt s { font-size: 8px; }
+  .elabel { font-size: 8px; }
+  .eslot { max-width: 10px; height: 6px; }
+  .enum { font-size: 11px; }
+  .seat-stats { gap: 5px; }
+  .stat b { font-size: 14px; }
+  .stat i { font-size: 8px; }
+  .seat .stat.deck { display: none; }
+  .tchip { height: 17px; padding: 0 3px; }
+  .tchip em { font-size: 8px; }
+  .tchip b { font-size: 10px; }
+  .seat-opp .seat-skills, .seat.opp .seat-skills { display: none; }
+  .seat.me .seat-skills { gap: 3px; }
+  .seat.me .heroskill { min-height: var(--tap); font-size: 10px; padding: 0 4px; }
+  .seat .tag { display: none; }
+  .pname { overflow: hidden; text-overflow: ellipsis; }
+  .buffs { display: none; }
+  .river-rail { display: none; }
+
+  .stage { padding: 3px 6px; gap: 3px; border-radius: 10px; }
+  .field { height: 86px; }
+  .opp-hand { height: 22px; gap: 6px; }
+  .opp-hand-fan i { width: 16px; height: 22px; }
+  .opp-hand-count { font-size: 8px; }
+  .fgrid { gap: 4px; }
+  .fzonegrid { gap: 3px; }
+  .fdivider { flex-basis: 10px; }
+  .fdivider span { font-size: 7px; }
+  .vssplit { padding: 0 2px; }
+  .vssplit span { font-size: 8px; letter-spacing: .3em; }
+  .fcell .fstats { font-size: 8px; line-height: 11px; padding: 0 2px; }
+  .fcell.emptycell { flex-basis: 34px; height: 70%; }
+  .field::before { display: none; }
+  .fcell .fseal { width: 13px; height: 13px; font-size: 8px; line-height: 11px; }
+  .fcell .act { min-width: 24px; height: 15px; line-height: 15px; font-size: 8px; padding: 0 2px; }
+
+  .lograil {
+    position: fixed;
+    top: 46px;
+    right: 0;
+    bottom: 116px;
+    z-index: 9;
+    width: min(320px, 74vw);
+    border-radius: 12px 0 0 12px;
+    transform: translateX(102%);
+    visibility: hidden;
+    transition: transform .22s var(--ease), visibility .22s;
+    box-shadow: -18px 0 40px rgba(0, 0, 0, .45);
+  }
+  .lograil.open { transform: none; visibility: visible; }
+  .logclose { position: absolute; top: 6px; right: 6px; z-index: 2; width: 36px; height: 36px; }
+
+  .dock { position: relative; gap: 6px; padding: 4px 8px max(4px, env(safe-area-inset-bottom)); }
+  .dock .respbar, .dock .active-confirm { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 5px); z-index: 5; box-shadow: var(--shadow-2); }
+  .dock .handhead { display: none; }
+  .dockmain { gap: 2px; }
+  .handhead { padding-bottom: 1px; }
+  .handhead span { font-size: 9px; letter-spacing: .1em; }
+  .handhead b { font-size: 11px; }
+  .handhead i { display: none; }
+  .hand { gap: 4px; padding-top: 2px; }
+  .card .cost { height: 19px; min-width: 19px; top: 3px; left: 3px; padding: 0 3px; line-height: 17px; }
+  .card .cost b { font-size: 11px; }
+  .card .cost i { font-size: 7px; }
+  .card .legend { width: 15px; height: 15px; font-size: 8px; line-height: 13px; }
+  .hand-empty { font-size: 10px; }
+
+  .docktools { gap: 4px; }
+  .dtzones { grid-template-columns: repeat(2, 44px); gap: 3px; }
+  .dtzone { min-height: 44px; min-width: 44px; padding: 2px 4px; column-gap: 2px; }
+  .dtzone .dzi { width: 13px; height: 13px; }
+  .dtzone b { font-size: 12px; }
+  .dtzone i { font-size: 7px; }
+  .dtzone.dim { display: none; }
+  .dtacts { gap: 3px; }
+  .atkbtn, .endbtn { min-width: 60px; min-height: 44px; padding: 2px 8px; }
+  .atkbtn .al { font-size: 10px; }
+  .atkbtn b { font-size: 14px; }
+  .endbtn span { font-size: 11px; }
+
+  .modal, .fullscreen-panel { max-height: calc(100dvh - 16px); }
+  .fs-head { padding: 10px 14px 8px; }
+  .fs-body { padding: 10px 14px; }
+  .fs-foot { padding: 8px 14px; }
+  .respbar { padding: 3px 8px; gap: 6px; }
+  .respbar .ri b { font-size: 11px; }
+  .respbar .ri span { font-size: 9px; }
+  .rchip { min-height: var(--tap); padding: 2px 8px; font-size: 10px; }
+  .respbar .btn { min-height: 36px; padding: 0 10px; font-size: 11px; }
+
+  /* 大厅：品牌区收窄，动作面板占右侧 */
+  .lobbybg { padding: 12px 16px; }
+  .lobby-shell { grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; }
+  .brand-title { font-size: 34px; letter-spacing: .12em; }
+  .brand-sub { font-size: 10px; letter-spacing: .26em; }
+  .brand-seal { width: 38px; height: 38px; font-size: 20px; }
+  .brand-facts { gap: 12px; margin-top: 2px; }
+  .brand-facts b { font-size: 16px; }
+  .brand-facts span { font-size: 9px; }
+  .lobby-panel { padding: 12px; gap: 6px; }
+  .lgbtn { min-height: var(--tap); padding: 0 12px; font-size: 13px; }
+  .lgbtn small { font-size: 9px; }
+  .lgfoot .lgbtn { min-height: var(--tap); font-size: 11px; }
+  .lgtitle { font-size: 20px; }
+  .gate-shell { grid-template-columns: 150px minmax(0, 360px); }
+  .gatepanel { padding: 14px; }
+  .gatepresets { max-height: 118px; overflow-y: auto; }
+  .gatepreset { min-height: 44px; }
+  .wcard { padding: 18px; gap: 6px; width: min(420px, 92vw); }
+  .whero { font-size: 20px; }
+  .wtitle { font-size: 17px; }
+  .wcode { font-size: 26px; }
+
+  /* 卡组与规则全屏面板在小高度下收紧 */
+  .dkhead { padding: 6px 10px; gap: 6px; }
+  .dktitle { font-size: 14px; }
+  .dktools { gap: 4px; }
+  .dkbtn { min-height: var(--tap); padding: 0 8px; font-size: 11px; }
+  .dkstat { padding: 5px 10px; gap: 6px; }
+  .dkherochip { min-height: 32px; }
+  .dkbody { padding: 6px; gap: 6px; grid-template-columns: 220px minmax(0, 1fr) 280px; }
+  .dkmbody { padding: 8px 10px 74px; }
+  .dkmcreate { min-height: 120px; }
+  .dkmpool { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); }
+  .dklist { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 4px; padding: 6px; }
+  .rbhead { padding: 6px 10px; gap: 8px; }
+  .rbseal { width: 30px; height: 30px; font-size: 15px; }
+  .rbhead h1 { font-size: 14px; }
+  .rbsub { display: none; }
+  .rbtab { min-height: var(--tap); padding: 0 12px; font-size: 11px; }
+  .rbclose { width: var(--tap); height: var(--tap); }
+  .rbnav { flex-basis: 130px; padding: 8px 6px; }
+  .rbnav button { min-height: 32px; font-size: 11px; }
+  .rbcontent { padding: 12px 16px 40px; }
+  .rbhero h2 { font-size: 22px; margin: 6px 0 8px; }
+  .rbhero p { font-size: 11px; line-height: 1.75; }
+  .rbheroStats { grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 10px; }
+  .rbheroStats > div { padding: 6px 8px; }
+  .rbheroStats b { font-size: 18px; }
+  .rbsec { margin-top: 18px; }
+}
+
+/* 极窄横屏（如 667×375）再压一档 */
+@media (max-width: 740px) and (orientation: landscape) {
+  .k-body { grid-template-columns: 132px minmax(0, 1fr); }
+  .seat.me .heroskill { min-height: 40px; }
+  .dtzones { grid-template-columns: repeat(2, 40px); }
+  .dtzone { min-width: 40px; }
+  .lobby-shell { grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; }
+  .brand-title { font-size: 28px; }
+  .brand-facts { display: none; }
+}
+
+/* ---------------------------------------------------------- 竖屏提示 */
+@media (orientation: portrait) and (pointer: coarse) {
+  .orientation-gate { display: none; }
+  html.portrait-gated .orientation-gate { display: flex; }
+}
+
+/* ---------------------------------------------------------- 低高度桌面 */
+@media (min-width: 981px) and (max-height: 760px) {
+  .duel { grid-template-rows: 46px minmax(0, 1fr) 150px; }
+  .seat { padding: 7px 9px; gap: 4px; }
+  .pavatar { width: 30px; height: 30px; }
+  .seat-skills { gap: 3px; }
+  .heroskill { min-height: 28px; font-size: 10px; }
+  .rbhero h2 { font-size: 26px; }
+  .rbsec { margin-top: 22px; }
+}
+
+@media (max-width: 980px) and (orientation: landscape) {
+  .rbnav button { min-height: var(--tap); }
+  .dkmclose { min-width: var(--tap); }
+  .dkbtn.sm { min-width: var(--tap); min-height: var(--tap); }
+}

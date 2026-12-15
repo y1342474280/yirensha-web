@@ -1,0 +1,77 @@
+/* ============================================================
+   玄夜金篆 · 设计 token
+   深墨承载卡图，金色只给行动与关键数字，青玉=可响应，朱砂=危险。
+   数值统一 tabular-nums，保证生命/灵能/牌数不跳动。
+   ============================================================ */
+:root {
+  color-scheme: dark;
+
+  --bg-0: #060a11;
+  --bg-1: #0a1220;
+  --bg-2: #0e1828;
+  --surface: rgba(16, 26, 41, .84);
+  --surface-2: rgba(22, 34, 52, .92);
+  --surface-3: rgba(28, 42, 62, .96);
+  --scrim: rgba(3, 7, 12, .72);
+
+  --line: rgba(214, 184, 128, .16);
+  --line-2: rgba(214, 184, 128, .32);
+  --line-soft: rgba(160, 184, 214, .10);
+
+  --gold: #d9b46a;
+  --gold-2: #b8924c;
+  --gold-soft: rgba(217, 180, 106, .12);
+  --gold-glow: rgba(217, 180, 106, .28);
+
+  --jade: #58b7a6;
+  --jade-2: #3d8d81;
+  --jade-soft: rgba(88, 183, 166, .14);
+
+  --vermilion: #c9553f;
+  --vermilion-2: #9b3f2f;
+  --vermilion-soft: rgba(201, 85, 63, .16);
+
+  --text: #ece6d8;
+  --text-2: #c9c2b3;
+  --dim: #93a0b4;
+  --faint: #6d7a8e;
+
+  --spell: #5aa9b8;
+  --equip: #c08a52;
+  --status: #8f7bb5;
+
+  --hp: #c9553f;
+  --hp-2: #7e2c25;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-lg: 18px;
+  --tap: 44px;
+
+  --font-serif: "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-sans: "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-num: "SF Pro Display", "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+
+  --shadow-1: 0 18px 44px rgba(0, 0, 0, .42);
+  --shadow-2: 0 8px 22px rgba(0, 0, 0, .32);
+  --dur: .18s;
+  --ease: cubic-bezier(.22, .8, .3, 1);
+
+  /* 兼容旧组件仍在引用的变量名 */
+  --panel: var(--surface);
+  --panel2: var(--surface-2);
+  --panel3: var(--surface-3);
+  --accent: var(--gold);
+  --accent-2: var(--gold-2);
+  --accent-soft: var(--gold-soft);
+  --red: var(--vermilion);
+  --green: var(--jade);
+  --blue: var(--spell);
+  --purple: var(--status);
+  --shadow: var(--shadow-1);
+}
+
+/* 卡牌类别 → 同一套色相：法术青、装备赭、状态紫 */
+.type-spell { --tone: var(--spell); }
+.type-equip { --tone: var(--equip); }
+.type-status { --tone: var(--status); }

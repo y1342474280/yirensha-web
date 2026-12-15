@@ -13,10 +13,20 @@ import { PRESETS, presetById } from './core/presets';
 import { FIELD_CARDS } from './core/fields';
 import { preloadCardArtQueue } from './ui/cardArt';
 import { decodeDeckCode, defOfId } from './core/deck';
+import { renderDisconnected, renderGate as gateView, renderLobby, orientationGateHtml } from './ui/view/lobby';
+import legacyCss from './ui/styles/legacy.css';
 
 declare const process: undefined;
 
 const params = new URLSearchParams(location.search);
+
+// 旧版回退：渲染走 app.ts 的 renderLegacy，样式注入旧主题（新主题仍保留，后者覆盖）
+if (params.get('ui') === 'legacy') {
+  const style = document.createElement('style');
+  style.id = 'legacy-theme';
+  style.textContent = legacyCss;
+  document.head.appendChild(style);
+}
 (window as unknown as Record<string, unknown>).kapaiFields = { FIELD_CARDS };
 
 const room = params.get('room');
@@ -40,10 +50,7 @@ orientationGate.className = 'orientation-gate';
 orientationGate.setAttribute('role', 'dialog');
 orientationGate.setAttribute('aria-modal', 'true');
 orientationGate.setAttribute('aria-label', '请横屏游玩');
-orientationGate.innerHTML = `
-  <div class="orientation-phone" aria-hidden="true"><i></i></div>
-  <h2>请旋转设备至横屏</h2>
-  <p>本作已取消竖屏布局，横屏后即可继续<br>对局与卡组编辑</p>`;
+orientationGate.innerHTML = orientationGateHtml();
 document.body.appendChild(orientationGate);
 const syncOrientation = (): void => {
   // 用视口宽高判断，兼容 iOS 地址栏收缩；桌面窄窗口不显示旋转提示。
@@ -93,9 +100,11 @@ function bootNet(code: string): void {
       ui.notifyWaiting(`${location.origin}${location.pathname}?room=${roomCode}`);
     }
   }).catch((e: Error) => {
-    document.getElementById('app')!.innerHTML = `<div style="padding:40px;font-size:15px">
-      ⚠ ${String(e.message ?? e)}<br><br>
-      <button class="btn" onclick="location.href=location.pathname">回大厅</button></div>`;
+    document.getElementById('app')!.innerHTML = renderDisconnected(String(e.message ?? e));
+    document.getElementById('ncreconnect')?.addEventListener('click', () => location.reload());
+    document.getElementById('nchome')?.addEventListener('click', () => {
+      location.href = location.pathname;
+    });
   });
 }
 
@@ -175,32 +184,14 @@ function renderGate(code: string, fromRoom: boolean, solo = false): void {
   // 状态没变就不重绘 —— 否则会把玩家正在点的按钮换掉
   if (sig === gateSig && app.querySelector('.gatepanel')) return;
   gateSig = sig;
-  const presets = PRESETS.map(
-    (p) =>
-      `<button class="lgbtn gatepreset" data-preset="${p.id}">${p.name} · ${p.hero}<small>${p.style}</small></button>`,
-  ).join('');
-  app.innerHTML = `
-    <div class="lobbybg">
-      <div class="lobbypanel gatepanel">
-        <h1 class="lgtitle">${chk.ok ? '卡组就绪' : '先备一副卡组'}</h1>
-        <div class="lgsub">${
-          chk.ok
-            ? (solo ? '对战卡组已通过校验，可以开始单人挑战' : `对战卡组已通过校验，可以进入房间 ${code}`)
-            : '对战需要一副合法的对战卡组：牌堆 30 张 + 牌河 5 张，并绑定一位英雄'
-        }</div>
-        <div class="gatemsg${chk.ok ? ' ok' : ''}">${chk.ok ? '✓ 已设为对战卡组' : `⚠ ${chk.why}`}</div>
-        <div class="lgcol">
-          ${
-            chk.ok
-              ? `<button class="lgbtn primary" id="gatego">${solo ? '开始单人挑战' : `进入房间 ${code}`}</button>`
-              : `<button class="lgbtn primary" id="gatebuild">去构建卡组</button>
-                 <div class="gatelabel">或者直接用一套预设卡组开局（导入后自动设为对战卡组）</div>
-                 ${presets}`
-          }
-          ${fromRoom || solo ? '<button class="lgbtn" id="gateback">回大厅</button>' : ''}
-        </div>
-      </div>
-    </div>`;
+  app.innerHTML = gateView({
+    ok: chk.ok,
+    why: chk.why,
+    code,
+    solo,
+    fromRoom,
+    presets: PRESETS.map((p) => ({ id: p.id, name: p.name, hero: p.hero, style: p.style })),
+  });
   const q = <T extends HTMLElement>(sel: string): T | null => app.querySelector<T>(sel);
   q<HTMLButtonElement>('#gatego')?.addEventListener('click', () => proceed(code, fromRoom, solo));
   q<HTMLButtonElement>('#gatebuild')?.addEventListener('click', () => openDeckManager());
@@ -221,23 +212,7 @@ function renderGate(code: string, fromRoom: boolean, solo = false): void {
 
 function lobby(): void {
   const app = document.getElementById('app')!;
-  app.innerHTML = `
-    <div class="lobbybg">
-      <div class="lobbypanel">
-        <h1 class="lgtitle">异人杀</h1>
-        <div class="lgsub">云海之上 · 论剑仙宫</div>
-        <div class="lgcol">
-          <button class="lgbtn primary" id="create">创建房间</button>
-          <button class="lgbtn solobtn" id="solo">单人挑战 · 玄机 AI</button>
-          <div class="lgrow">
-            <input id="code" class="lginput" placeholder="房间码（4 位）" maxlength="8" />
-            <button class="lgbtn" id="join">加入</button>
-          </div>
-          <button class="lgbtn" id="mydecks">我的卡组</button>
-          <button class="lgbtn" id="rules">游戏规则</button>
-        </div>
-      </div>
-    </div>`;
+  app.innerHTML = renderLobby();
   app.querySelector<HTMLButtonElement>('#create')!.onclick = () => enterRoom(genRoom(), false);
   app.querySelector<HTMLButtonElement>('#solo')!.onclick = () => enterRoom('', false, true);
   const join = () => {
