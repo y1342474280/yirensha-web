@@ -41,7 +41,7 @@
  * 由 `playCard` 的询问流程处理，不经过这一层。
  */
 
-import { GameState } from './state';
+import { GameState, heroSk } from './state';
 import { CardId, PlayerId } from './types';
 import { PointCtx, TimingPoint } from './timing';
 
@@ -123,6 +123,15 @@ function waiverFor(a: BanArgs): { kind: 'none' | 'global' | 'skill'; why: string
   if (st.p[p].ignoreBans) return { kind: 'global', why: '本局无视禁制（百无禁忌/技能）' };
   if (st.fieldHas(p, '百无禁忌')) {
     return { kind: 'global', why: '【百无禁忌】在场上，本局无视禁制' };
+  }
+  // 心灯状态是可序列化的规则事实；不能依赖 JSON 存档后丢失的闭包。
+  const xindeng = heroSk(st, p);
+  const xindengActive = xindeng.xindengCats.length > 0
+    && (xindeng.xindengRevertTurn > st.turn
+      // 旧存档使用 +1：不能在对手回合提前失效。
+      || (xindeng.xindengRevertTurn === st.turn && st.active !== p));
+  if (xindengActive && xindeng.xindengCats.includes(st.category(card))) {
+    return { kind: 'skill', why: '本次无视禁制（红拂女·心灯）' };
   }
   for (const w of st.banWaivers) {
     if (w.all?.(st, p)) return { kind: 'global', why: `无视禁制（${w.id}）` };

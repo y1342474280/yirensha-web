@@ -177,9 +177,9 @@ class DeckManager {
    * 筛选区默认收起吗（用户 2026-10-23：手机一屏放不下，筛选先收起，
    * 要筛点「筛选」再展开）。桌面端保持展开 —— 那里横得开。
    */
-  private filtersOpen = !window.matchMedia('(max-width: 760px)').matches;
+  private filtersOpen = !window.matchMedia('(max-width: 980px)').matches;
   /** 卡组码（导入/导出）区：同理手机默认收起，它平时只用一次 */
-  private ioOpen = !window.matchMedia('(max-width: 760px)').matches;
+  private ioOpen = !window.matchMedia('(max-width: 980px)').matches;
   /** 收藏卡（defId），持久化在 localStorage */
   private favs: Set<number> = loadFavs();
   private root: HTMLDivElement;
@@ -191,7 +191,7 @@ class DeckManager {
   /** 卡组目录 → 编辑器；手机端另有整屏选卡视图 */
   private mobileView: 'list' | 'edit' | 'add' = 'list';
   private narrow = false;
-  private readonly mq = window.matchMedia('(max-width: 760px)');
+  private readonly mq = window.matchMedia('(max-width: 980px)');
   /** 主卡组分区在手机上是否折叠 */
   private mainCollapsed = false;
   /** 手机端编辑器滚动位置：重绘后放回去 */
@@ -221,8 +221,9 @@ class DeckManager {
     this.narrow = this.mq.matches;
     this.mobileView = 'list';
     this.root = document.createElement('div');
-    this.root.className = 'deckwrap';
+    this.root.className = 'deckwrap fullscreen-overlay';
     document.body.appendChild(this.root);
+    document.body.classList.add('modal-open');
     this.mq.addEventListener('change', this.onMqChange);
     this.render();
     // 接着上次浏览的位置（关掉面板再打开不用从头翻）
@@ -572,13 +573,17 @@ class DeckManager {
     }
     const i = this.file.decks.findIndex((d) => d.id === this.curId);
     if (i < 0) return;
-    this.file.decks.splice(i, 1);
-    if (this.file.battle === this.curId) this.file.battle = null;
-    saveFile(this.file);
-    this.pick(this.file.decks[0].id);
-    this.status = '';
-    this.toast('已删除');
-    this.render();
+    const id = this.curId;
+    const name = this.draftName;
+    this.confirmFullscreen('删除卡组', `删除「${name}」？此操作不可恢复。`, () => {
+      this.file.decks.splice(i, 1);
+      if (this.file.battle === id) this.file.battle = null;
+      saveFile(this.file);
+      this.pick(this.file.decks[0].id);
+      this.status = '';
+      this.toast('已删除');
+      this.render();
+    });
   }
 
   private onSetBattle(): void {
@@ -652,6 +657,9 @@ class DeckManager {
     lastPoolScroll = this.root.querySelector<HTMLElement>('.dklist')?.scrollTop ?? 0;
     this.mq.removeEventListener('change', this.onMqChange);
     this.root.remove();
+    if (!document.querySelector('.overlay, .rbover, .dkdetail, .fs-confirm, .cardpeek.open')) {
+      document.body.classList.remove('modal-open');
+    }
   }
 
   // ---------------------------------------------------------- 渲染
@@ -914,25 +922,57 @@ class DeckManager {
     const i = this.file.decks.findIndex((d) => d.id === id);
     if (i < 0) return;
     const d = this.file.decks[i];
-    if (!window.confirm(`删除「${d.name}」？此操作不可恢复。`)) return;
-    this.file.decks.splice(i, 1);
-    if (this.file.battle === id) this.file.battle = null;
-    if (this.curId === id) {
-      this.curId = '';
-      const next = this.file.decks[0];
-      if (next) {
-        this.pick(next.id);
-      } else {
-        this.draftName = '';
-        this.draftDeck = [];
-        this.draftRiver = [];
-        this.draftHero = '';
+    this.confirmFullscreen('删除卡组', `删除「${d.name}」？此操作不可恢复。`, () => {
+      this.file.decks.splice(i, 1);
+      if (this.file.battle === id) this.file.battle = null;
+      if (this.curId === id) {
+        this.curId = '';
+        const next = this.file.decks[0];
+        if (next) {
+          this.pick(next.id);
+        } else {
+          this.draftName = '';
+          this.draftDeck = [];
+          this.draftRiver = [];
+          this.draftHero = '';
+        }
       }
-    }
-    saveFile(this.file);
-    this.toast('已删除卡组');
-    this.mobileView = 'list';
-    this.render();
+      saveFile(this.file);
+      this.toast('已删除卡组');
+      this.mobileView = 'list';
+      this.render();
+    });
+  }
+
+  /** 全屏确认层：替代不受页面样式控制的系统 confirm。 */
+  private confirmFullscreen(title: string, message: string, onConfirm: () => void): void {
+    const overlay = document.createElement('div');
+    overlay.className = 'fs-confirm fullscreen-overlay';
+    overlay.innerHTML = `
+      <section class="fs-confirm-panel fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="fs-confirm-title">
+        <header class="fs-head">
+          <div class="fs-title"><span class="fs-eyebrow">KAPAI · 确认操作</span><h2 id="fs-confirm-title">${esc(title)}</h2></div>
+          <div class="fs-headtools"><button type="button" class="fs-close" data-confirm-cancel aria-label="关闭">✕</button></div>
+        </header>
+        <div class="fs-body"><p class="fs-confirm-message">${esc(message)}</p></div>
+        <footer class="fs-foot fs-confirm-actions">
+          <button type="button" class="btn" data-confirm-cancel>取消</button>
+          <button type="button" class="btn danger" data-confirm-ok>确认</button>
+        </footer>
+      </section>`;
+    document.body.appendChild(overlay);
+    document.body.classList.add('modal-open');
+    const close = (): void => {
+      overlay.remove();
+      if (!document.querySelector('.overlay, .rbover, .dkdetail, .deckwrap, .cardpeek.open')) document.body.classList.remove('modal-open');
+    };
+    overlay.querySelectorAll<HTMLButtonElement>('[data-confirm-cancel]').forEach((button) => {
+      button.onclick = close;
+    });
+    overlay.querySelector<HTMLButtonElement>('[data-confirm-ok]')!.onclick = () => {
+      close();
+      onConfirm();
+    };
   }
 
   /** 手机端编辑器：主卡组 / 牌河两张分区 + 底部固定操作栏 */
@@ -1197,12 +1237,13 @@ class DeckManager {
   /** 手机端清空当前卡组（保留卡组本身与英雄） */
   private clearDraft(): void {
     if (this.draftDeck.length === 0 && this.draftRiver.length === 0) return;
-    if (!window.confirm('清空这个卡组的主卡组和牌河？英雄绑定会保留。')) return;
-    this.draftDeck = [];
-    this.draftRiver = [];
-    this.flush();
-    this.toast('已清空');
-    this.render();
+    this.confirmFullscreen('清空卡组', '清空这个卡组的主卡组和牌河？英雄绑定会保留。', () => {
+      this.draftDeck = [];
+      this.draftRiver = [];
+      this.flush();
+      this.toast('已清空');
+      this.render();
+    });
   }
 
   /** 卡组码区的展开/复制/导入（桌面和手机共用） */
@@ -1931,39 +1972,39 @@ class DeckManager {
     const el = document.createElement('div');
     el.className = 'dkdetail';
     el.innerHTML = `
-      <div class="bigcard cimgmode ${typeCls(def.type)} sub-${subCls(def.sub)}">
-        <div class="bcimg">${cardImgHtml(def.name)}</div>
-        <div class="bcbody">
-          <div class="bgname">${esc(def.name)}${
-            isLegendary(def.name) ? '<span class="dklegend">传说</span>' : ''
-          }<span class="dkfav ${fav ? '' : 'off'}">${fav ? '★' : '☆'}</span></div>
-          <div class="bgmeta"><span class="bgtype">${esc(def.type)}</span> · ${esc(def.sub)} · ${def.tier} 阶${atk}${dur}</div>
-          ${
-            def.kw.length
-              ? `<div class="bgkw">${def.kw.map((k) => `<span class="kwchip">${esc(k)}</span>`).join('')}</div>`
-              : ''
-          }
-          <div class="bgtext">${kwd(def.text)}</div>
-          ${
-            // 加不了时把原因写在按钮上方（手机点不到 disabled 的 tooltip）
-            !dk.ok || !rk.ok
-              ? `<div class="bgwhy">⚠ ${esc(!dk.ok ? dk.why : rk.why)}</div>`
-              : ''
-          }
-          <div class="bgops">
-            <button class="btn" id="bgfav">${fav ? '★ 已收藏' : '☆ 收藏'}</button>
-            <button class="btn primary" id="bgdeck" ${
-              dk.ok ? '' : `disabled title="${esc(dk.why)}"`
-            }>入牌堆</button>
-            <button class="btn" id="bgriver" ${
-              rk.ok ? '' : `disabled title="${esc(rk.why)}"`
-            }>入牌河</button>
-            <button class="btn" id="bgclose">关闭</button>
+      <section class="bigcard cimgmode fullscreen-panel dk-card-detail ${typeCls(def.type)} sub-${subCls(def.sub)}" role="dialog" aria-modal="true">
+        <header class="fs-head cphead">
+          <div class="fs-title">
+            <span class="fs-eyebrow">卡牌图鉴 · ${esc(def.type)}</span>
+            <h2>${esc(def.name)}${isLegendary(def.name) ? '<span class="dklegend">传说</span>' : ''}<span class="dkfav ${fav ? '' : 'off'}">${fav ? '★' : '☆'}</span></h2>
+          </div>
+          <div class="fs-headtools"><button class="fs-close" id="bgclose" aria-label="关闭">✕</button></div>
+        </header>
+        <div class="fs-body cpbody">
+          <div class="cpart"><div class="bcimg cpimg">${cardImgHtml(def.name)}</div></div>
+          <div class="cpdetails bcbody">
+            <div class="cpmeta bgmeta"><span class="bgtype">${esc(def.type)}</span><i>${esc(def.sub)}</i><i>${def.tier} 阶${atk}${dur}</i></div>
+            ${def.kw.length ? `<div class="cpkeywords bgkw">${def.kw.map((k) => `<span class="kwchip">${esc(k)}</span>`).join('')}</div>` : ''}
+            <section class="cprule"><h3>卡牌效果</h3><div class="cptext bgtext">${kwd(def.text)}</div></section>
+            ${
+              !dk.ok || !rk.ok
+                ? `<div class="cpwhy bgwhy">⚠ ${esc(!dk.ok ? dk.why : rk.why)}</div>`
+                : ''
+            }
           </div>
         </div>
-      </div>`;
+        <footer class="fs-foot bgops cpops">
+          <button class="btn" id="bgfav">${fav ? '★ 已收藏' : '☆ 收藏'}</button>
+          <button class="btn primary" id="bgdeck" ${dk.ok ? '' : `disabled title="${esc(dk.why)}"`}>入牌堆</button>
+          <button class="btn" id="bgriver" ${rk.ok ? '' : `disabled title="${esc(rk.why)}"`}>入牌河</button>
+        </footer>
+      </section>`;
     document.body.appendChild(el);
-    const close = () => el.remove();
+    document.body.classList.add('modal-open');
+    const close = () => {
+      el.remove();
+      if (!document.querySelector('.overlay, .rbover, .deckwrap, .fs-confirm, .cardpeek.open')) document.body.classList.remove('modal-open');
+    };
     el.onclick = (e) => {
       if (e.target === el) close();
     };

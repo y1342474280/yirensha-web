@@ -36,6 +36,7 @@ import { tierLabel, other } from './types';
 import { hasField } from './fields';
 import { EngineIO, HIDDEN_HAND_LABEL } from './io';
 import { dealDamage, healPlayer } from './combat';
+import { resolveJingpingchi } from './effects';
 
 /**
  * 共鸣等阶门禁。
@@ -371,10 +372,10 @@ export const RESONANCE: Record<string, ResonDef> = {
     on: ['poll', 'turnStart'],
     when: (st, p) => st.p[p === 0 ? 1 : 0].hand.length === 1,
     prompt: '对方只剩 1 张手牌 → 视作发动【靖平敕】',
-    async run(st, p, self, _ctx, _io) {
+    async run(st, p, self, _ctx, io) {
       st.toBanished(self);
       st.say(`【共鸣·靖平敕】视为发动【靖平敕】（对方展示最后一张手牌）`);
-      void p;
+      await resolveJingpingchi(st, io, p, self);
     },
   },
 
@@ -498,24 +499,23 @@ export const RESONANCE: Record<string, ResonDef> = {
   /** 如果这是你的首回合，你可以弃置一张手牌，此牌加入到手牌 */
   占星宝珠: {
     on: ['turnStart'],
-    when: (st, p, ctx) => st.turn === 1 && ctx.actor === p,
+    when: (st, p, ctx) => st.turnsStarted[p] === 1 && ctx.actor === p && st.p[p].hand.length > 0,
     prompt: '首回合 → 弃 1 张手牌，此牌加入手牌',
     async run(st, p, self, _ctx, io) {
       const h = st.p[p].hand;
-      if (h.length > 0) {
-        // 卡面「你可以弃置一张手牌」—— 弃哪张是玩家的决定，不是系统的
-        const picked = await io.askPick(p, {
-          title: '【共鸣·占星宝珠】弃置一张手牌',
-          cards: [...h],
-          labels: h.map((c) => st.name(c)),
-          min: 1,
-          max: 1,
-          optional: false,
-        });
-        const c = picked[0] ?? h[0];
-        st.place(c, 'grave', st.cards[c].owner);
-        st.say(`【共鸣·占星宝珠】弃置【${st.name(c)}】`);
-      }
+      if (h.length === 0) return;
+      // 卡面「你可以弃置一张手牌」—— 弃哪张是玩家的决定，不是系统的
+      const picked = await io.askPick(p, {
+        title: '【共鸣·占星宝珠】弃置一张手牌',
+        cards: [...h],
+        labels: h.map((c) => st.name(c)),
+        min: 1,
+        max: 1,
+        optional: false,
+      });
+      const c = picked[0] ?? h[0];
+      st.place(c, 'grave', st.cards[c].owner);
+      st.say(`【共鸣·占星宝珠】弃置【${st.name(c)}】`);
       st.place(self, 'hand', st.cards[self].owner);
       st.say(`【共鸣·占星宝珠】此牌加入手牌`);
     },

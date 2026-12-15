@@ -69,6 +69,20 @@ export function loadState(save: SaveJSON): GameState {
   // 豁免闭包存档里是 {id} 壳（无 all/once），没有任何效力 —— 清掉，
   // 避免壳对象在 waiverFor 里被当成"注册过"的豁免
   st.banWaivers = st.banWaivers.filter((w) => typeof w.all === 'function' || typeof w.once === 'function');
+  // 兼容新增统计/全局记录之前的存档。
+  st.turnDmgTaken ??= [0, 0];
+  st.luochaChosen ??= 0;
+  st.worldEndCount ??= [-1, -1];
+  st.turnsStarted ??= [0, 0];
+  st.recentPlayed ??= [];
+  st.pendingReveals ??= st.pendingReveal ? [st.pendingReveal] : [];
+  st.effectActor = null;
+  for (const c of Object.values(st.cards)) {
+    c.instantUntilTurn ??= -1;
+    c.durBonusOnUse ??= 0;
+    c.linkedFrom ??= {};
+    c.permanentlyBanished ??= false;
+  }
   return st;
 }
 
@@ -83,5 +97,18 @@ export function hydrateView(json: Record<string, unknown>): GameState {
   const st = new GameState(1);
   Object.assign(st, json);
   st.rng = new Rng(1);
+  st.turnDmgTaken ??= [0, 0];
+  st.luochaChosen ??= 0;
+  st.worldEndCount ??= [-1, -1];
+  st.turnsStarted ??= [0, 0];
+  st.recentPlayed ??= [];
+  st.pendingReveals ??= st.pendingReveal ? [st.pendingReveal] : [];
+  st.effectActor = null;
+  for (const c of Object.values(st.cards)) {
+    c.instantUntilTurn ??= -1;
+    c.durBonusOnUse ??= 0;
+    c.linkedFrom ??= {};
+    c.permanentlyBanished ??= false;
+  }
   return st;
 }

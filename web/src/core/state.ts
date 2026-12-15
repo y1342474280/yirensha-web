@@ -90,8 +90,14 @@ export interface CardInst {
    * 所以需要把"付过"这件事记在实例上，而不是只活在连锁 payload 里。
    */
   jushen: boolean;
-  /** 被这张牌封存/关联的牌，离场时归还（破魔封禁） */
+  /** 被这张牌封存/关联的牌，离场时归还（破魔封禁、上相壶） */
   linked: CardId[];
+  /** 破魔封禁关联牌被除外前的来源；缺省用于兼容旧存档（按场上处理）。 */
+  linkedFrom?: Record<number, { zone: 'hand' | 'field'; owner: PlayerId; fullDur?: number }>;
+  /** 永久除外：不能再被任何检索、交换或取回效果移出除外区。 */
+  permanentlyBanished?: boolean;
+  /** 状态牌最近一次完整持续回合数；被封禁归还时据此刷新。 */
+  fullDur?: number;
   /** 这张牌提供的临时护甲，离场时扣除（天佑） */
   grantArmor: number;
   /** 已失效的回合数（百辟刀共鸣"无效一回合"） */
@@ -117,6 +123,10 @@ export interface CardInst {
    * 记回合数，跨回合自然过期。
    */
   freeCastTurn: number;
+  /** 【大海捞针】仅在指定回合获得“瞬发”；与永久关键词 kwAttach 分开。 */
+  instantUntilTurn: number;
+  /** 【猴子捞月】使用并进入装备/状态区时追加的持续回合，仅消费一次。 */
+  durBonusOnUse: number;
   /**
    * 【霞羽客】"对方回合自己能从上回合自己弃置的牌中选一张不消耗灵能发动"：
    * 被选中的牌记下"可发动回合"，canPlay 据此放行**对方回合**的出牌阶段打出，
@@ -224,9 +234,9 @@ export type DelayedFx =
   | { kind: 'heal'; p: PlayerId; atTurn: number; amount: number }
   /** 到点返回牌河（急急如律） */
   | { kind: 'toRiver'; card: CardId; atTurn: number }
-  /** 到点混洗随机返回双方手牌（袖里乾坤） */
-  | { kind: 'shuffleHand'; cards: CardId[]; atTurn: number }
-  /** 到点获得游戏胜利（我视我图·天下覆） */
+  /** 到点混洗并按双方本次被选数量返回手牌（袖里乾坤） */
+  | { kind: 'shuffleHand'; cards: CardId[]; atTurn: number; counts?: [number, number] }
+  /** 旧存档的回合开始胜利延迟；新效果改用 worldEndCount，不再登记此项 */
   | { kind: 'win'; p: PlayerId; atTurn: number }
   /** 到点把「上相壶」收纳的牌还给对方（壶离场则由 onLeave 清 linked） */
   | { kind: 'potReturn'; card: CardId; atTurn: number };
@@ -612,9 +622,6 @@ export interface PlayerState {
   rexueN: number;
   rexueTurn: number;
 
-  /** 【罗刹念】已选过的选项位掩码（bit0/1/2 = 选项 1/2/3；全选过后再触发 = 全部执行） */
-  luochaChosen: number;
-
   /**
    * 【落宝金钱】"对方本回合不可再发动同名牌"。
    *
@@ -675,7 +682,6 @@ function newPlayer(hero: string): PlayerState {
     healTakenAmount: 0,
     rexueN: 0,
     rexueTurn: -1,
-    luochaChosen: 0,
     vuln: 0,
     tierBoost: 0,
     freeCastTurn: -1,
@@ -725,6 +731,12 @@ export class GameState {
    */
   gameOverAnnounced = false;
 
+  /** 当前回合内双方实际承受的伤害；每次 beginTurn 对双方清零。 */
+  turnDmgTaken: [number, number] = [0, 0];
+
+  /** 【罗刹念】三种选项的全局选择记录（衍生卡细则：三张、双方共享）。 */
+  luochaChosen = 0;
+
   // ---------------------------------------------------------------- 运势与占卜
 
   /**
@@ -754,6 +766,8 @@ export class GameState {
    * 记拥有者与来源卡名；伤害结算时消费。
    */
   pendingReveal: { owner: PlayerId; source: string } | null = null;
+  /** 同一玩家/双方连续发动时排队，避免后一个命运预兆覆盖前一个。 */
+  pendingReveals: { owner: PlayerId; source: string }[] = [];
   /** 【下下签】圆满：对方下次伤害 -x */
   pendingVulnGuard: { target: PlayerId; amount: number } | null = null;
   /**
@@ -918,6 +932,14 @@ export class GameState {
    * 每加一张延迟卡只需多一个 kind，不会漏结算。
    */
   delayed: DelayedFx[] = [];
+  /** 我视我图·天下覆：-1 未发动；否则为自己的回合结束次数，第 5 次立即获胜。 */
+  worldEndCount: [number, number] = [-1, -1];
+  /** 每位玩家已经开始过的自己的回合数；用于“你的首回合”，不受先手/后手影响。 */
+  turnsStarted: [number, number] = [0, 0];
+  /** 全局最近打出的法术（含双方、回合外），供疾风三刀等回顾效果读取。 */
+  recentPlayed: { card: CardId; name: string; caster: PlayerId; turn: number; tier: number }[] = [];
+  /** 当前正在结算的效果发动者；仅用于“谁不能除外自己的墓地”等来源判断。 */
+  effectActor: PlayerId | null = null;
 
   /**
    * 本回合双方"送入墓地"的牌数合计（【共鸣·烬火燎原】"合计≥5"用）。
@@ -1155,6 +1177,7 @@ export class GameState {
   hasKw(id: CardId, kw: string): boolean {
     const d = this.def(id);
     if (d.kw.includes(kw)) return true;
+    if (kw === '瞬发' && this.cards[id].instantUntilTurn === this.turn) return true;
     // 【伏兵圆满】"使其附加压轴"这类动态加关键词：记在实例上
     if (this.cards[id].kwAttach?.includes(kw)) return true;
     // 【镂金石】融合武器：关键词取所有融合材料的并集
@@ -1262,11 +1285,14 @@ export class GameState {
       echoUsed: false,
       jushen: false,
       linked: [],
+      linkedFrom: {},
       grantArmor: 0,
       mutedTurns: 0,
       pendingJieDoubled: false,
       turnToGrave: -1,
       freeCastTurn: -1,
+      instantUntilTurn: -1,
+      durBonusOnUse: 0,
       xiayuFreeTurn: -1,
       tempTierMod: 0,
       tempTierTurn: -1,
@@ -1314,6 +1340,14 @@ export class GameState {
    * 只有「场上」与「手牌」的控制权会随区域归属变化，其余区域归拥有者。
    */
   place(card: CardId, zone: Zone, zoneOwner: PlayerId, opts?: { top?: boolean; index?: number }): void {
+    const moving = this.cards[card];
+    // 永久除外是区域锁：任何检索/交换/回手路径都不能把它移出除外区。
+    if (moving?.permanentlyBanished && moving.zone === 'banished' && zone !== 'banished') return;
+    // 上相壶只要离开自己场上（破坏、除外、弹回、替换等），收纳牌永久除外。
+    // 在统一迁移入口处理，避免某个效果直接 place 回手时绕过 onLeave。
+    if (moving && moving.zone === 'field' && !(zone === 'field' && zoneOwner === moving.controller)) {
+      this.onPotLeaveField(card);
+    }
     this.detach(card);
     const c = this.cards[card];
     const ownerBefore = c.owner;
@@ -1362,6 +1396,8 @@ export class GameState {
    * 卡面写"不是通过使用送去墓地的场合"的两张（烬彩鎏金 / 魔气腾腾）读它。
    */
   toGrave(card: CardId, byUse = false, force = false, cause?: GraveCause): void {
+    // 永久除外不能被任何送墓路径先 detach 再在 place() 拒绝。
+    if (this.cards[card]?.permanentlyBanished && this.cards[card].zone === 'banished') return;
     // 【伏魔金钵】"这张牌无法被破坏"（2026-12-02 补齐 —— 之前是空头支票）。
     // force 路径（槽位替换）不是破坏，照常放行。
     if (!force && this.name(card) === '伏魔金钵') {
@@ -1383,6 +1419,13 @@ export class GameState {
     // 槽位替换（武器/宝具换位）、不紫衣自己离场。
     if (!force && this.protectedByZiyi(card)) {
       this.say(`【不紫衣】保护了【${this.name(card)}】，无法被破坏`);
+      return;
+    }
+    // 【上相壶】“若收纳期间壶被破坏，则此牌除外”：破坏入口直接改走除外，
+    // 不能在 onLeave 里递归 toBanished。没有收纳牌时按通常破坏送墓。
+    if (!force && this.name(card) === '上相壶' && this.cards[card].linked.length > 0) {
+      this.say('【上相壶】收纳期间被破坏 → 壶自身除外');
+      this.toBanished(card, true);
       return;
     }
     // 每次送墓都重写，避免上一轮的标记留到下一次（同一张牌可能被捡回来再用）
@@ -1412,7 +1455,8 @@ export class GameState {
     // toGrave 是同步的，伤害登记到 pendingLumpDamage 由 flushPoints 兑现。
     if (this.name(card) === '终焉之刻' && finalCause !== 'expire') {
       this.pendingLumpDamage.push({
-        victim: this.cards[card].owner,
+        // 减益可能由对方拥有并控制在当前持有者场上；伤害应打当前控制者。
+        victim: this.cards[card].controller,
         amount: 7,
         source: card,
         label: '终焉之刻',
@@ -1472,19 +1516,22 @@ export class GameState {
   }
 
   toBanished(card: CardId, force = false): void {
+    if (this.cards[card]?.permanentlyBanished && this.cards[card].zone === 'banished') return;
     if (!force && this.protectedByZiyi(card)) {
       this.say(`【不紫衣】保护了【${this.name(card)}】，无法被除外`);
       return;
     }
-    // 【百彩青髓·五仙蛊】"无法除外墓地、牌河的卡牌"（场上任意一方有它就全局生效）
-    if (
-      !force &&
-      (this.cards[card].zone === 'grave' || this.cards[card].zone === 'river') &&
-      (this.fieldHas(0, '百彩青髓·五仙蛊') ||
-        this.fieldHas(1, '百彩青髓·五仙蛊'))
-    ) {
-      this.say(`【五仙蛊】无法除外墓地、牌河的卡牌`);
-      return;
+    // 【百彩青髓·五仙蛊】装备方不能除外自己的墓地、牌河。
+    // 独立于 force：force 只跳过不紫衣等破坏保护，不能跳过这张卡的除外禁令。
+    if (this.cards[card].zone === 'grave' || this.cards[card].zone === 'river') {
+      const owner = this.cards[card].owner;
+      const actor = this.effectActor ?? owner;
+      // 2026-12-14 裁决：装备方不能除外“自己的”墓地/牌河；
+      // 对手发动效果移除该区域时，不因牌主装备五仙蛊而被挡住。
+      if (actor === owner && this.fieldHas(actor, '百彩青髓·五仙蛊')) {
+        this.say(`【五仙蛊】P${actor} 无法除外自己墓地、牌河的卡牌`);
+        return;
+      }
     }
     this.p[this.cards[card].owner].stats.lost += 1;
     this.p[this.cards[card].owner].stats.lostBy.banish += 1;
@@ -1528,8 +1575,24 @@ export class GameState {
     return true;
   }
 
+  /** 上相壶离开自己场上：关联牌永久除外，并取消到期归还。幂等。 */
+  onPotLeaveField(card: CardId): void {
+    const c = this.cards[card];
+    if (this.name(card) !== '上相壶' || c.linked.length === 0) return;
+    const held = [...c.linked];
+    c.linked = [];
+    // 不清 c.linkedFrom：那是“本壶若被破魔封禁，自己应归还何处”的来源记录。
+    for (const l of held) {
+      // 若收纳牌此前被其他效果临时取回，壶离场时仍追回除外并上锁。
+      if (this.cards[l].zone !== 'banished') this.place(l, 'banished', this.cards[l].owner);
+      this.cards[l].permanentlyBanished = true;
+    }
+    this.delayed = this.delayed.filter((d) => !(d.kind === 'potReturn' && d.card === card));
+    this.say(`【上相壶】离开自己场上，收纳的 ${held.length} 张牌永久除外`);
+  }
+
   /** 离场回调：归还封存的牌、扣除临时护甲、清除持续标记 */
-  onLeave(card: CardId, dest: 'grave' | 'banished' = 'grave'): void {
+  onLeave(card: CardId, dest: 'grave' | 'banished' | 'hand' = 'grave'): void {
     const c = this.cards[card];
     // 【屯田】"此状态消失时，抽取「计数+1」张牌"（计数在回合结束累积）
     if (this.name(card) === '屯田') {
@@ -1582,25 +1645,34 @@ export class GameState {
       c.miduDelta = undefined;
     }
     /*
-     * 【上相壶】离场：收纳的牌**留在除外区**（壶碎牌灭）。
-     * 必须在下面的通用"归还"之前清空 linked，否则会被当成破魔封禁还回去。
+     * 【上相壶】离场：收纳牌永久除外。必须在通用“关联牌归还”之前清空 linked，
+     * 避免被当成破魔封禁归还；place() 的统一离场入口还会再幂等检查一次。
      */
-    if (this.name(card) === '上相壶' && c.linked.length) {
-      const held = c.linked.length;
-      c.linked = [];
-      this.say(`【上相壶】离场，收纳的 ${held} 张牌留在除外区`);
-    }
+    this.onPotLeaveField(card);
     // 破魔封禁离场 → 被封存的牌回到相应区域（6.5.4：仍要遵守槽位）
     if (c.linked.length) {
       const restore = [...c.linked];
+      const sources = c.linkedFrom ?? {};
       c.linked = [];
+      c.linkedFrom = {};
       for (const l of restore) {
-        if (this.cards[l].zone !== 'banished') continue;
-        const cat = this.def(l).type;
-        if (cat === '法术') {
-          this.place(l, 'hand', this.cards[l].owner);
+        if (this.cards[l].zone !== 'banished' || this.cards[l].permanentlyBanished) continue;
+        const source = sources[l];
+        const rc = this.cards[l];
+        // 设计师 2026-12-14：重置主要指持续时间。原持续 3 回合、
+        // 被封印时只剩 1 回合，归还后刷新为完整 3 回合；
+        // 永久攻击/等阶成长、计数及其他实例状态保留。
+        if (this.def(l).type === '状态') {
+          const full = source?.fullDur ?? rc.fullDur ?? this.def(l).dur ?? 0;
+          rc.dur = full;
+          rc.fullDur = full;
+        }
+        // R-23 + 卡面“相应的位置”：从手牌除外的回手牌，从场上除外的才回场。
+        const backToHand = source?.zone === 'hand' || (source == null && this.def(l).type === '法术');
+        if (backToHand) {
+          this.place(l, 'hand', source?.owner ?? rc.owner);
         } else {
-          this.placeToField(l, this.cards[l].owner);
+          this.placeToField(l, source?.owner ?? rc.owner);
         }
       }
     }
@@ -1650,6 +1722,14 @@ export class GameState {
    */
   placeToField(card: CardId, p: PlayerId): void {
     if (card === undefined || card === null) return;
+    // 【猴子捞月】“使用时持续回合 +1”：任何真正进场路径只消费一次。
+    const inst = this.cards[card];
+    const durBonus = inst.durBonusOnUse ?? 0;
+    if (durBonus > 0) {
+      inst.dur += durBonus;
+      inst.durBonusOnUse = 0;
+    }
+    if (this.def(card).type === '状态') inst.fullDur = inst.dur;
     const sub = this.def(card).sub;
     // 槽位替换不是"破坏"（不紫衣不管它）—— force = true 绕过保护
     if (sub === '武器') {

@@ -100,7 +100,13 @@ function activeCheck(st: GameState, p: PlayerId, skill: string): { ok: boolean; 
     return { ok: false, why: '技能被封印（龙鳞刀），到对方回合结束为止' };
   }
   const needPlay = (): string | null =>
-    st.phase !== 'play' ? '只能在出牌阶段发动' : st.active !== p ? '不是你的回合' : null;
+    st.phase !== 'play'
+      ? '只能在出牌阶段发动'
+      : st.active !== p
+        ? '不是你的回合'
+        : ps.noPlayTurn === st.turn
+          ? '本回合跳过出牌阶段'
+          : null;
   const onceTurn = (): string | null =>
     usedThisTurn(st, p, skill) ? '本回合已发动过' : null;
   switch (skill) {
@@ -219,7 +225,8 @@ const ACTIVE_IMPL: Record<string, (eng: Engine, p: PlayerId) => Promise<boolean>
     const others = CATS.filter((c) => c !== pick);
     for (const c of others) ps.tiers = bumpTier(ps.tiers, c, 1);
     sk.xindengCats = others;
-    sk.xindengRevertTurn = st.turn + 1;
+    // st.turn 每半回合 +1；自己的下一个回合在两方各行动一次之后。
+    sk.xindengRevertTurn = st.turn + 2;
     st.gainEnergy(p, 1);
     st.say(
       `【心灯】${others.map((c) => CAT_CN[c]).join('、')}临时 +1（直到自己下个回合开始）并可使用无视禁制，获得 1 点灵能`,
@@ -229,7 +236,9 @@ const ACTIVE_IMPL: Record<string, (eng: Engine, p: PlayerId) => Promise<boolean>
       id: '红拂女·心灯',
       once: (s, who, card) =>
         who === p &&
-        heroSk(s, who).xindengRevertTurn >= s.turn &&
+        heroSk(s, who).xindengCats.length > 0 &&
+        (heroSk(s, who).xindengRevertTurn > s.turn
+          || (heroSk(s, who).xindengRevertTurn === s.turn && s.active !== who)) &&
         heroSk(s, who).xindengCats.includes(s.category(card)),
     });
     return true;

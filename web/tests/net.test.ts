@@ -8,7 +8,7 @@
  * 值的来源优先级：一次性脚本（once）> 常规映射（map）> 默认放弃。
  */
 
-import { GameSession, Send } from '../src/net/session';
+import { GameSession, Send, validatorFor } from '../src/net/session';
 import { roomFromPath, idleKickDue, IDLE_TIMEOUT_MS } from '../src/worker/do';
 import { ServerMsg, AskKind, AnswerValue } from '../src/net/protocol';
 import { hydrateView } from '../src/core/serialize';
@@ -17,7 +17,11 @@ import { canPlay } from '../src/core/rules';
 import { CardId, PlayerId } from '../src/core/types';
 import { CARDS } from '../data/cards';
 import { encodeDeckCode, specToNames } from '../src/core/deck';
-import type { ResponseCtx, ScryCtx } from '../src/core/io';
+import type { ResponseCtx, ScryCtx, TargetCtx } from '../src/core/io';
+import { createLocalDuel } from '../src/net/local';
+import { AIController } from '../src/net/ai-controller';
+import { presetById } from '../src/core/presets';
+import { StandardAI } from '../src/core/ai';
 
 // 只在 Node 里跑
 declare const process: { exit(code: number): never };
@@ -25,12 +29,12 @@ declare const process: { exit(code: number): never };
 let pass = 0;
 let fail = 0;
 const fails: string[] = [];
-const ok = (name: string, cond: boolean) => {
+const ok = (name: string, cond: boolean, detail?: unknown) => {
   if (cond) pass++;
   else {
     fail++;
     fails.push(name);
-    console.log('  ✗ ' + name);
+    console.log('  ✗ ' + name + (detail === undefined ? '' : `｜${String(detail)}`));
   }
 };
 const eq = (name: string, a: unknown, b: unknown) =>
@@ -282,6 +286,57 @@ function prime(sess: GameSession): void {
   assertIsolation(sess, '连锁中');
 }
 
+// 2b. R-01/R-46：伤害目标由服务器询问；无效无效可连锁破坏类法术。
+{
+  const { sess, a, b } = makeSession();
+  await waitIdle(sess);
+  const st = sess.st;
+  prime(sess);
+  st.turn = 3;
+  st.turnsStarted = [2, 1];
+  st.timingMode = 'manual';
+  const xing = give(sess, 0, '星陨');
+  const bellId = give(sess, 1, '唤魂铃');
+  st.place(bellId, 'field', 1);
+  const shenfeng = give(sess, 1, '神风');
+  const wuxiao = give(sess, 0, '无效无效');
+  a.once.push({ kind: 'target', value: { kind: 'equip', card: bellId } });
+  b.respond = (kind, ctx) => {
+    if (kind !== 'response') return undefined;
+    const opts = (ctx as ResponseCtx).options;
+    if (opts.some((o) => o.card === shenfeng)) return shenfeng;
+    return null;
+  };
+  a.respond = (kind, ctx) => {
+    if (kind !== 'response') return undefined;
+    const opts = (ctx as ResponseCtx).options;
+    return opts.some((o) => o.card === wuxiao) ? wuxiao : null;
+  };
+  a.clear();
+  b.clear();
+  sess.onMessage(0, { type: 'intent', action: 'play', card: xing });
+  await waitIdle(sess);
+
+  const targetAsk = a.asks().find((m) => m.kind === 'target');
+  ok('联机伤害目标：询问发给施法者 P0', targetAsk?.p === 0);
+  if (targetAsk) {
+    const ctx = targetAsk.ctx as TargetCtx;
+    ok('联机伤害目标：包含对方英雄与所选宝具',
+      ctx.targets.some((t) => t.kind === 'hero' && t.player === 1)
+      && ctx.targets.some((t) => t.kind === 'equip' && t.card === bellId));
+    eq('联机伤害目标：预计伤害为星陨 6', ctx.damage, 6);
+  }
+  const shenfengAsk = b.asks().find((m) => m.kind === 'response'
+    && (m.ctx as ResponseCtx).options.some((o) => o.card === shenfeng));
+  ok('联机连锁：P1 可对星陨打出神风', shenfengAsk != null);
+  const wuxiaoAsk = a.asks().find((m) => m.kind === 'response'
+    && (m.ctx as ResponseCtx).options.some((o) => o.card === wuxiao));
+  ok('联机连锁：P0 可对神风的无效效果打出无效无效', wuxiaoAsk != null);
+  eq('联机连锁：无效无效抽 1 张且会话未崩溃', sess.dead, false);
+  ok('联机连锁：神风被无效后星陨仍结算并击毁宝具', st.cards[bellId].zone === 'grave',
+    JSON.stringify({ zone: st.cards[bellId].zone, dur: st.cards[bellId].dur, hp1: st.p[1].hp, log: st.log.slice(-24) }));
+}
+
 // ================================================================ 3. 回答安全：不是问你的问题不许答
 
 {
@@ -343,6 +398,40 @@ function prime(sess: GameSession): void {
     await waitIdle(sess);
     ok('值域校验：合法回答（放弃）后继续', sess.idle && !sess.dead);
   }
+}
+
+// 目标对象的 JSON 键序不应影响协议校验；伪造区域/阵营也不能通过。
+{
+  const ctx = {
+    targets: [
+      { kind: 'hero', player: 1 },
+      { kind: 'equip', card: 88 },
+    ],
+    optional: false,
+  };
+  const valid = validatorFor('target', ctx);
+  ok('目标协议校验：英雄对象键序不同仍合法', valid({ player: 1, kind: 'hero' }));
+  ok('目标协议校验：宝具对象键序不同仍合法', valid({ card: 88, kind: 'equip' }));
+  ok('目标协议校验：对方英雄合法', valid({ kind: 'hero', player: 1 }));
+  ok('目标协议校验：伪造己方英雄被拒', !valid({ kind: 'hero', player: 0 }));
+  ok('目标协议校验：不在列表的宝具被拒', !valid({ kind: 'equip', card: 89 }));
+  ok('目标协议校验：额外元数据不影响合法标识', valid({ kind: 'equip', card: 88, clientTag: 'ui' }));
+}
+
+// 袖里乾坤：总数合法还不够，P0/P1 双方配额必须分别满足。
+{
+  const ctx = {
+    cards: [11, 12, 21, 22],
+    min: 2,
+    max: 2,
+    optional: false,
+    zones: { quota: [1, 1], owners: { 11: 0, 12: 0, 21: 1, 22: 1 } },
+  };
+  const valid = validatorFor('pick', ctx);
+  ok('袖里乾坤协议校验：双方各 1 张通过', valid([11, 21]));
+  ok('袖里乾坤协议校验：两张全选 P0 被拒', !valid([11, 12]));
+  ok('袖里乾坤协议校验：重复牌被拒', !valid([11, 11]));
+  ok('袖里乾坤协议校验：夹带领域外 ID 被拒', !valid([11, 999]));
 }
 
 // ================================================================ 3c. 可选 pick 的取消（核心回归）
@@ -554,6 +643,133 @@ console.log('\n【连接 · 玩家连上之前的提问不会永久卡死（2026
   await waitIdle(sess);
   ok('后连上的玩家收到了建局时的提问', a.asks().length + b.asks().length > 0);
   eq('对局继续推进到出牌阶段', sess.st.phase, 'play');
+}
+
+console.log('\n【单人 AI · 非法答案重发不丢提问】');
+for (const injectKind of ['choice', 'pick'] as const) {
+  const code = presetById('preset-burn')!.code;
+  const duel = createLocalDuel(code, code, 20261208);
+  const human = new StandardAI(20261209, 0);
+  let injected = false;
+  let resolved = false;
+  let injectQid = -1;
+  const ai = new AIController(duel, { delay: 0 });
+  const originalAnswer = duel.ai.answer.bind(duel.ai);
+  duel.ai.answer = (qid: number, value: AnswerValue) => {
+    if (!injected && ai.kindForQid(qid) === injectKind) {
+      injected = true;
+      injectQid = qid;
+      const bad = injectKind === 'choice' ? 9999 : [999999];
+      originalAnswer(qid, bad as AnswerValue); // 越界值：会话必须重发同一 qid
+      return;
+    }
+    originalAnswer(qid, value);
+  };
+  duel.human.setHooks({
+    onWelcome: () => {},
+    onState: (st) => human.noteState(st),
+    onAsk: (qid, kind, _p, ctx) => duel.human.answer(qid, human.answer(kind, ctx) as AnswerValue),
+    onDice: () => {}, onGameOver: () => {}, onOpp: () => {}, onError: () => {}, onDead: () => {}, onClosed: () => {},
+  });
+
+  await new Promise<void>((resolve) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const st = duel.session.st;
+      const pendingCount = duel.session.pendingCount;
+      if (injected && pendingCount === 0 && duel.session.idle) resolved = true;
+      if (resolved && st.turn >= 2) {
+        clearInterval(timer);
+        ok(`非法 ${injectKind} 被重发纠正`, injected && ai.errors.some((e) => e.includes('回答不合法')),
+          JSON.stringify(ai.errors));
+        ok(`${injectKind} 重发后没有丢失 pending 提问`, pendingCount === 0);
+        ok(`${injectKind} 纠正后对局继续推进`, !duel.session.dead, `turn=${st.turn}`);
+        ai.stop();
+        duel.stop();
+        resolve();
+        return;
+      }
+      if (Date.now() - started > 15000 || duel.session.dead) {
+        clearInterval(timer);
+        ok(`${injectKind} 非法答案恢复超时`, false,
+          `injected=${injected} qid=${injectQid} pending=${pendingCount} dead=${duel.session.deadMsg}`);
+        ai.stop();
+        duel.stop();
+        resolve();
+        return;
+      }
+      const view = duel.human.view;
+      if (view && duel.session.idle && pendingCount === 0 &&
+          view.active === 0 && view.phase === 'play' && view.chain.length === 0) {
+        human.noteState(view);
+        const intent = human.plan(view);
+        if (intent) {
+          if (intent.action !== 'endTurn') human.markTried(intent);
+          duel.human.intent(intent.action, intent.card, intent.skill);
+        }
+      }
+    }, 10);
+    duel.start();
+  });
+}
+
+console.log('\n【单人 AI · 多种子真实会话终局】');
+for (const seed of [20261210, 20261211, 20261212, 20261213]) {
+  const code = presetById('preset-burn')!.code;
+  const duel = createLocalDuel(code, code, seed);
+  const human = new StandardAI(seed ^ 0x5a5a, 0);
+  const humanErrors: string[] = [];
+  const ai = new AIController(duel, { delay: 0 });
+  duel.human.setHooks({
+    onWelcome: () => {},
+    onState: (st) => human.noteState(st),
+    onAsk: (qid, kind, _p, ctx) => duel.human.answer(qid, human.answer(kind, ctx) as AnswerValue),
+    onDice: () => {}, onGameOver: () => {}, onOpp: () => {},
+    onError: (msg) => humanErrors.push(msg), onDead: (msg) => humanErrors.push(msg), onClosed: () => {},
+  });
+
+  await new Promise<void>((resolve) => {
+    const started = Date.now();
+    let lastIntentAt = 0;
+    const timer = setInterval(() => {
+      const view = duel.human.view;
+      const pending = duel.session.pendingCount;
+      if (view?.gameOver != null) {
+        clearInterval(timer);
+        ok(`种子 ${seed} 正常到达终局`, true);
+        ok(`种子 ${seed} 无死会话`, !duel.session.dead, duel.session.deadMsg);
+        ok(`种子 ${seed} 无悬挂提问`, pending === 0, `pending=${pending}`);
+        ok(`种子 ${seed} 双方无协议/策略错误`, ai.errors.length === 0 && humanErrors.length === 0,
+          JSON.stringify({ ai: ai.errors, human: humanErrors }));
+        ai.stop();
+        duel.stop();
+        resolve();
+        return;
+      }
+      if (Date.now() - started > 30000 || duel.session.dead) {
+        clearInterval(timer);
+        ok(`种子 ${seed} 完整终局`, false,
+          `timeout=${Date.now() - started}ms turn=${view?.turn} active=${view?.active} phase=${view?.phase} ` +
+          `pending=${pending} idle=${duel.session.idle} dead=${duel.session.deadMsg} ` +
+          `ai=${JSON.stringify(ai.errors)} human=${JSON.stringify(humanErrors)}`);
+        ai.stop();
+        duel.stop();
+        resolve();
+        return;
+      }
+      if (view && duel.session.idle && pending === 0 && Date.now() - lastIntentAt > 20 &&
+          view.active === 0 && view.phase === 'play' && view.chain.length === 0) {
+        human.noteState(view);
+        const intent = human.plan(view);
+        if (intent) {
+          lastIntentAt = Date.now();
+          if (intent.action !== 'endTurn') human.markTried(intent);
+          duel.human.intent(intent.action, intent.card, intent.skill);
+        }
+      }
+    }, 10);
+    duel.start();
+  });
 }
 
 console.log(`\n${'='.repeat(50)}`);

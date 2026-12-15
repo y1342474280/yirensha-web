@@ -20,6 +20,45 @@ export function hasCardArt(name: string): boolean {
   return CARD_ART.has(name.trim());
 }
 
+const preloadPromises = new Map<string, Promise<void>>();
+
+/** 预载单张卡图；同一实例化页面内复用 Promise，失败后允许下次重试。 */
+export function preloadCardArt(name: string): Promise<void> {
+  const key = name.trim();
+  if (!hasCardArt(key)) return Promise.resolve();
+  const old = preloadPromises.get(key);
+  if (old) return old;
+  const task = new Promise<void>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => {
+      preloadPromises.delete(key);
+      resolve();
+    };
+    img.src = cardArtSrc(key);
+  });
+  preloadPromises.set(key, task);
+  return task;
+}
+
+/** 限制并发预载，优先让手牌/牌堆图片抢占连接，避免一次性创建数百请求。 */
+export async function preloadCardArtQueue(names: Iterable<string>, concurrency = 4): Promise<void> {
+  const unique = [...new Set(names)].filter((n) => hasCardArt(n.trim()));
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    while (cursor < unique.length) {
+      const name = unique[cursor++];
+      await preloadCardArt(name);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, worker));
+}
+
+/** 全部已生成卡图：仅用于当前对局公开资源就绪后的低优先级后台预热。 */
+export function allCardArtNames(): string[] {
+  return [...CARD_ART];
+}
+
 /**
  * 卡图 <img>（带占位退化）：图缺失时容器加 noart，露出卡名文字。
  * 用内联 onerror —— 这类图由字符串模板渲染，逐张绑事件不值得。

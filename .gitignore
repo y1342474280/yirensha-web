@@ -1,23 +1,34 @@
 # 依赖
 node_modules/
+web/node_modules/
 
 # 构建产物与本地运行状态
 web/dist/
 web/.wrangler/
-web/shots/
-__pycache__/
-*.pyc
-
-# Wrangler / Cloudflare 凭据与本地状态（严禁入库）
+web/shots/*
+!web/shots/.gitkeep
 .wrangler-home/
 .wrangler/
 .dev.vars
 .env
 
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 美术素材：保留本地源文件。是否改用 Git LFS / 移出仓库需另行确认，
+# 不在目录迁移时突然忽略它们，避免下次提交误删已跟踪素材。
+assets-src/cards/generated/_state.json
+assets-src/cards/generated/_state.json.lock
+
 # 第三方参考仓库（自身带 .git，保留在本地即可）
 references/
 
-# 打包快照、遗留单文件构建
+# 历史快照与本地备份
+archive/legacy/
+**/.git.archived/
 *.zip
 _main.js
 _site_index.html
@@ -25,9 +36,10 @@ _site_index.html
 # 编辑器与工具本地配置
 .vscode/
 .workbuddy-ai/
-_ui_bak_20261021/
-_archived/
-.git.archived/
+.trae-html-share-packages/
+.tmptest/
 
-# 日志
+# 日志与运行状态
 *.log
+assets-src/cards/generated/_state.json
+assets-src/cards/generated/_state.json.lock

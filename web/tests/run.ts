@@ -5,11 +5,11 @@
 
 import { Engine, attackTargets, canAttackOutOfTurn, canPlay, canPlayAtPoint, canUseActive, costOf, speedOf, upgradeNote } from '../src/core/rules';
 import { canPlayReactive } from '../src/core/timing';
-import { IMPLEMENTED, damageTargets } from '../src/core/effects';
+import { IMPLEMENTED, EFFECTS, damageTargets } from '../src/core/effects';
 import { dealDamage, healPlayer } from '../src/core/combat';
 import { ferry, rollFortune, scry, xiaYuKeDiscard } from '../src/core/fortune';
 import { isSecretTo } from '../src/core/view';
-import { registerBanWaiver, unregisterBanWaiver } from '../src/core/bans';
+import { banStatus, registerBanWaiver, unregisterBanWaiver } from '../src/core/bans';
 import type { PointCtx } from '../src/core/timing';
 import { EngineIO, PickCtx, ResonCtx, ResponseCtx, TargetCtx, ChoiceCtx, ScryCtx, ScryAnswer, DiceInfo } from '../src/core/io';
 import { CardId, ChainLink, PlayerId, Target, upgradeTier, newTiers, tierLabel, Rng } from '../src/core/types';
@@ -20,6 +20,9 @@ import { presetById, resolvePresets } from '../src/core/presets';
 import { heroSk } from '../src/core/state';
 import { heroActives, heroEndTurn, useHeroSkill } from '../src/core/heroSkills';
 import { heroAtkBonus, heroSpellBonus } from '../src/core/heroMods';
+import { StandardAI } from '../src/core/ai';
+import { viewOf } from '../src/core/view';
+import { hydrateView, loadState, saveState } from '../src/core/serialize';
 
 // 只在 Node 里跑，浏览器构建不包含这个文件
 declare const process: { exit(code: number): never };
@@ -1215,6 +1218,21 @@ console.log('\n【风卷残云】');
   eq('状态牌被破坏', eng.st.cards[ty].zone, 'grave');
   eq('天佑离场 → 临时护甲收回', eng.st.p[0].armor, 0);
   eq('4 × 1 阶 = 4 伤害 → P1 36HP', eng.st.p[1].hp, 36);
+
+  // R-24：伤害取被破坏状态牌的等阶。把天佑临时调到 3 阶，而风卷残云仍是 1 阶。
+  const second = fresh();
+  const high = give(second.eng, 0, '天佑')[0];
+  second.eng.st.placeToField(high, 0);
+  second.eng.st.cards[high].tierMod = 2;
+  const fj2 = give(second.eng, 0, '风卷残云')[0];
+  second.io.picks.push([high]);
+  second.io.targets.push({ kind: 'hero', player: 1 });
+  await second.eng.playCard(fj2);
+  eq('风卷残云：4 × 被破坏状态牌 3 阶 = 12 伤害', second.eng.st.p[1].hp, 28);
+  ok(
+    '风卷残云：战报明确记录目标阶数',
+    second.eng.st.log.some((l) => l.includes('4 × 3 阶')),
+  );
 }
 
 console.log('\n【同花顺】');
@@ -1740,11 +1758,48 @@ console.log('\n【共鸣 · 靖平敕（条件型）对方只剩 1 张手牌】'
   // P1 手牌压到恰好 1 张（fresh() 之后手牌是空的，得先给一张）
   const opp = give(eng, 1, '星陨', 1);
   eq('P1 现在 1 张手牌', eng.st.p[1].hand.length, 1);
+  const same = give(eng, 0, '星陨')[0];
   const [xy] = give(eng, 0, '星陨');
-  io.targets.push({ kind: 'hero', player: 1 });
+  io.targets.push({ kind: 'hero', player: 1 }, { kind: 'hero', player: 1 });
+  io.picks.push([same]);
   await eng.playCard(xy);
 
   eq('靖平敕被除外', eng.st.cards[jp]?.zone, 'banished');
+  eq('共鸣靖平敕舍弃同阶同类型手牌', eng.st.cards[same].zone, 'grave');
+  eq('共鸣靖平敕实际造成 7 点伤害（星陨 6 + 靖平敕 7 = 13）', eng.st.p[1].hp, 27);
+}
+
+console.log('\n【破魔封禁 · 离场归还来源区域】');
+{
+  const { eng, io } = fresh();
+  const st = eng.st;
+  const seal = mint(eng, 0, '破魔封禁');
+  st.placeToField(seal, 0);
+  const fromHand = mint(eng, 1, '饮血剑');
+  st.place(fromHand, 'hand', 1);
+  const fromField = mint(eng, 1, '天佑');
+  st.placeToField(fromField, 1);
+  st.cards[fromField].mutedTurns = 2;
+  st.cards[fromField].counter = 4;
+  st.cards[fromField].dur = 1; // 被封印时只剩 1 回合，归还仍应刷新为完整 3 回合
+  st.cards[fromField].tierMod = 1;
+  io.picks.push([fromHand, fromField]);
+  await EFFECTS['破魔封禁']({
+    st,
+    io,
+    link: fakeChainLink({ card: seal, caster: 0, id: 93, name: '破魔封禁', speed: 2 }),
+  });
+  eq('破魔封禁：两张都除外', st.cards[fromHand].zone, 'banished');
+  eq('破魔封禁：保存手牌来源', st.cards[seal].linkedFrom?.[fromHand]?.zone, 'hand');
+  st.toGrave(seal);
+  eq('破魔封禁：原手牌装备回到对手手牌', st.cards[fromHand].zone, 'hand');
+  ok('破魔封禁：原手牌没有被错误放到场上', !st.p[1].field.includes(fromHand));
+  eq('破魔封禁：原场上状态回到场上', st.cards[fromField].zone, 'field');
+  eq('破魔封禁：失效回合等其他状态保留', st.cards[fromField].mutedTurns, 2);
+  eq('破魔封禁：计数保留', st.cards[fromField].counter, 4);
+  eq('破魔封禁：永久等阶成长保留', st.cards[fromField].tierMod, 1);
+  eq('破魔封禁：归还时恢复完整持续时间 2', st.cards[fromField].dur, 2);
+  eq('破魔封禁：完整持续时间已记录', st.cards[fromField].fullDur, 2);
 }
 
 console.log('\n【共鸣 · 占星宝珠（条件型）首回合升装备才能触发】');
@@ -1897,12 +1952,35 @@ console.log('\n【区域 · 拥有权（R-44）】');
   const [tk] = give(eng, 0, '偷梁换柱');
   const p1cards = give(eng, 1, '星陨', 2);
   const p0cards = give(eng, 0, '星陨', 1);
-  io.picks.push([p1cards[0], p1cards[1]], [p0cards[0]]);
+  io.picks.push([p0cards[0]]); // 对方两张由 R-22 随机，不再让施法者盲选
   await eng.playCard(tk);
 
   const stolen = p1cards[0];
   eq('被偷的牌归 P0 控制', eng.st.cards[stolen].controller, 0);
   eq('但拥有者仍是 P1', eng.st.cards[stolen].owner, 1);
+
+  // R-22：对方两张随机，不能通过 askPick 让施术者按位置挑。
+  const randomCase = fresh();
+  const theirs = give(randomCase.eng, 1, '星陨', 4);
+  const mine = give(randomCase.eng, 0, '神风')[0];
+  const [tk2] = give(randomCase.eng, 0, '偷梁换柱');
+  const beforeRng = randomCase.eng.st.rng.getState();
+  const expectedRng = new Rng(1);
+  expectedRng.setState(beforeRng);
+  const shuffled = [...theirs];
+  expectedRng.shuffle(shuffled);
+  const expected = new Set(shuffled.slice(0, 2));
+  randomCase.io.picks.push([mine]);
+  await randomCase.eng.playCard(tk2);
+  ok(
+    '偷梁换柱：随机恰好取洗牌后的前两张',
+    theirs.every((c) => (randomCase.eng.st.p[0].hand.includes(c)) === expected.has(c)),
+  );
+  eq('偷梁换柱：只询问自己的一张牌', randomCase.io.lastPickCtx?.cards.length, 1);
+  ok(
+    '偷梁换柱：唯一选牌标题是自己的牌，不是对方两张',
+    randomCase.io.lastPickCtx?.title.includes('自己 1 张') === true,
+  );
 }
 
 console.log('\n【隐藏信息 · 破坏/获取对方手牌时看不到牌名（用户 2026-10-22）】');
@@ -3976,16 +4054,55 @@ console.log('\n【第二十二轮 · 装备钩子批】');
 
 console.log('\n【第二十三轮 · 法术批】');
 {
-  // 妙手空空：破坏 1 张，其余洗回牌堆
+  // 妙手空空：洗手牌 = 打乱对方手牌顺序；只有被选中的牌离开手牌（裁决 R-21）
   {
     const { eng, io } = fresh();
     give(eng, 1, '星陨', 3);
+    give(eng, 0, '神风'); // 施法者仍有手牌，不触发“额外选择一张”
     const [m] = give(eng, 0, '妙手空空');
+    const opponent = eng.st.p[1];
+    const deckBefore = opponent.deck.length;
+    const handBefore = [...opponent.hand];
     io.choices.push(1); // 不发动聚神（破坏而不是获得）
-    io.picks.push([eng.st.p[1].hand[0]]);
+    io.picks.push([handBefore[0]]);
     await eng.playCard(m);
-    eq('妙手空空：破坏对手 1 张手牌', eng.st.p[1].grave.length, 1);
-    eq('妙手空空：其余手牌洗回牌堆', eng.st.p[1].hand.length, 0);
+    eq('妙手空空：破坏对手 1 张手牌', opponent.grave.length, 1);
+    eq('妙手空空：未选中的手牌仍留在手中', opponent.hand.length, 2);
+    eq('妙手空空：牌堆不增加', opponent.deck.length, deckBefore);
+    ok(
+      '妙手空空：剩余手牌都是原手牌且没有被洗入牌堆',
+      opponent.hand.every((c) => handBefore.includes(c) && c !== handBefore[0]),
+    );
+    ok(
+      '妙手空空：选择上下文只暴露位置，不暴露卡名',
+      io.lastPickCtx?.cards.length === 3 && io.lastPickCtx.labels.every((x) => x === '保密，当前不可见'),
+    );
+  }
+  {
+    const { eng, io } = fresh();
+    give(eng, 1, '星陨', 3);
+    give(eng, 0, '神风');
+    const [m] = give(eng, 0, '妙手空空');
+    const opponent = eng.st.p[1];
+    const [picked] = opponent.hand;
+    io.choices.push(0); // 聚神：获得而非破坏
+    io.picks.push([picked]);
+    await eng.playCard(m, { jushen: true });
+    ok('妙手空空·聚神：选中牌加入施法者手牌', eng.st.p[0].hand.includes(picked));
+    eq('妙手空空·聚神：对方手牌只减少被选中的 1 张', opponent.hand.length, 2);
+    eq('妙手空空·聚神：没有牌被破坏', opponent.grave.length, 0);
+  }
+  {
+    const { eng, io } = fresh();
+    give(eng, 1, '星陨', 4);
+    const [m] = give(eng, 0, '妙手空空'); // 打出后自己手牌为 0
+    const opponent = eng.st.p[1];
+    const picked = opponent.hand.slice(0, 2);
+    io.choices.push(1);
+    io.picks.push(picked);
+    await eng.playCard(m);
+    eq('妙手空空：自己空手时额外破坏一张', opponent.grave.length, 2);
+    eq('妙手空空：额外选择后仍有 2 张留在对方手中', opponent.hand.length, 2);
   }
   {
     const { eng } = fresh();
@@ -4014,7 +4131,7 @@ console.log('\n【第二十三轮 · 法术批】');
     eq('焚心断念：2+floor(20×30%)=8', eng.st.p[1].hp, 12);
   }
 
-  // 乾坤逆转（3 阶牌，等阶要够；圆满会额外换手牌，这里只验生命互换）
+  // 乾坤逆转：差值走治疗/伤害管线；禁疗与护甲可以反制，不要求精确互换。
   {
     const { eng, io } = fresh();
     eng.st.p[0].hp = 20;
@@ -4024,8 +4141,24 @@ console.log('\n【第二十三轮 · 法术批】');
     const [q] = give(eng, 0, '乾坤逆转');
     io.picks.push([eng.st.p[0].hand[0], eng.st.p[0].hand[1]]);
     await eng.playCard(q);
-    eq('乾坤逆转：P0 生命变 35', eng.st.p[0].hp, 35);
-    eq('乾坤逆转：P1 生命变 20', eng.st.p[1].hp, 20);
+    eq('乾坤逆转：无修正时 P0 恢复差值到 35', eng.st.p[0].hp, 35);
+    eq('乾坤逆转：无修正时 P1 受到差值到 20', eng.st.p[1].hp, 20);
+  }
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].hp = 20;
+    eng.st.p[1].hp = 35;
+    eng.st.p[0].noHeal = true;
+    eng.st.p[1].armor = 5;
+    give(eng, 0, '神风', 2);
+    const [q] = give(eng, 0, '乾坤逆转');
+    io.picks.push([eng.st.p[0].hand[0], eng.st.p[0].hand[1]]);
+    await eng.playCard(q);
+    eq('乾坤逆转：低生命方禁疗，不直接赋值为 35', eng.st.p[0].hp, 20);
+    eq('乾坤逆转：高生命方护甲吸收前 5 点差值', eng.st.p[1].armor, 0);
+    eq('乾坤逆转：15 点差值由护甲 5 + 生命 10 承担', eng.st.p[1].hp, 25);
+    ok('乾坤逆转：治疗管线记录禁疗', eng.st.log.some((l) => l.includes('无法恢复生命')));
+    ok('乾坤逆转：伤害管线记录护甲吸收', eng.st.log.some((l) => l.includes('护甲吸收 5')));
   }
 
   // 穷兵黩武：P0 弃 1，P1 拒绝 → 12 伤害；第二轮双方都弃不起 → 各再受 12
@@ -4039,7 +4172,23 @@ console.log('\n【第二十三轮 · 法术批】');
     await eng.playCard(q);
     eq('穷兵黩武：第二轮手牌不足，P1 再受 12（共 24）', eng.st.p[1].hp, 16);
     eq('穷兵黩武：P0 第二轮也弃不起，受 12', eng.st.p[0].hp, 28);
+    eq('穷兵黩武：不足所需数量时弃到 0（P0）', eng.st.p[0].hand.length, 0);
+    eq('穷兵黩武：不足所需数量时弃到 0（P1）', eng.st.p[1].hand.length, 0);
     ok('穷兵黩武：战报写明弃置', eng.st.log.some((l) => l.includes('【穷兵黩武】') && l.includes('受到 12 伤害')));
+    eq('穷兵黩武：P1 首轮空手不足，未询问；只问过 P0 一次', io.choicesAsked.length, 1);
+  }
+  {
+    const { eng, io } = fresh();
+    give(eng, 0, '神风', 10);
+    give(eng, 1, '神风', 10);
+    const [q] = give(eng, 0, '穷兵黩武');
+    io.choices.push(...Array(8).fill(0)); // 前四轮双方都同意：需要数依次为 1/2/3/4
+    io.askPick = async (_p, c) => c.cards.slice(0, c.min);
+    await eng.playCard(q);
+    eq('穷兵黩武：没有四轮上限，完成四轮后还进入需要 5 张的一轮', io.choicesAsked.length, 8);
+    eq('穷兵黩武：第五轮双方空手不足，P0 直接受伤', eng.st.p[0].hp, 28);
+    eq('穷兵黩武：第五轮双方空手不足，P1 直接受伤', eng.st.p[1].hp, 28);
+    eq('穷兵黩武：空手自动伤害后终止，不继续无限循环', eng.st.p[0].hp, 28);
   }
 
   // 波动命运
@@ -4052,21 +4201,39 @@ console.log('\n【第二十三轮 · 法术批】');
     eq('波动命运：牌河张数不变', eng.st.p[1].river.length, 3);
   }
 
-  // 大海捞针 / 猴子捞月
+  // 大海捞针 / 猴子捞月：R-27 随机获得
   {
-    const { eng } = fresh();
-    const [d] = give(eng, 0, '大海捞针');
-    await eng.playCard(d);
-    eq('大海捞针：拿到的是装备牌', eng.st.category(eng.st.p[0].hand[0]), 'equip');
-    eq('大海捞针：本回合免费', eng.st.cards[eng.st.p[0].hand[0]].freeCastTurn, eng.st.turn);
+    const { eng, io } = fresh();
+    const st = eng.st;
+    const d = mint(eng, 0, '大海捞针');
+    const pool = st.p[0].deck.filter((c) => st.category(c) === 'equip');
+    const expectedRng = new Rng(1);
+    expectedRng.setState(st.rng.getState());
+    expectedRng.shuffle(pool);
+    const expected = pool[0];
+    await EFFECTS['大海捞针']({ st, io, link: fakeChainLink({ card: d, caster: 0, id: 90, name: '大海捞针', speed: 0 }) });
+    ok('大海捞针：随机获得装备实例', st.p[0].hand.includes(expected));
+    eq('大海捞针：本回合获得瞬发', st.hasKw(expected, '瞬发'), true);
+    eq('大海捞针：作为本回合第一张瞬发免费', costOf(st, 0, expected).cost, 0);
+    eq('大海捞针：不是整回合无条件免费', st.cards[expected].freeCastTurn, -1);
   }
   {
-    const { eng } = fresh();
-    const [d] = give(eng, 0, '猴子捞月');
-    await eng.playCard(d);
-    const got = eng.st.p[0].hand[0];
-    eq('猴子捞月：拿到的是状态牌', eng.st.category(got), 'status');
-    eq('猴子捞月：持续回合 +1', eng.st.cards[got].dur, (eng.st.def(got).dur ?? 0) + 1);
+    const { eng, io } = fresh();
+    const st = eng.st;
+    const d = mint(eng, 0, '猴子捞月');
+    const pool = st.p[0].deck.filter((c) => st.category(c) === 'status');
+    const expectedRng = new Rng(1);
+    expectedRng.setState(st.rng.getState());
+    expectedRng.shuffle(pool);
+    const expected = pool[0];
+    const baseDur = st.cards[expected].dur;
+    await EFFECTS['猴子捞月']({ st, io, link: fakeChainLink({ card: d, caster: 0, id: 91, name: '猴子捞月', speed: 0 }) });
+    ok('猴子捞月：随机获得状态实例', st.p[0].hand.includes(expected));
+    eq('猴子捞月：上手时不提前增加耐久/持续回合', st.cards[expected].dur, baseDur);
+    eq('猴子捞月：保留到使用时的 +1 标记', st.cards[expected].durBonusOnUse, 1);
+    eng.placeToField(expected, 0);
+    eq('猴子捞月：使用进场后持续回合 +1', st.cards[expected].dur, baseDur + 1);
+    eq('猴子捞月：加成只消费一次', st.cards[expected].durBonusOnUse, 0);
   }
 
   // 有舍有得
@@ -4165,15 +4332,36 @@ console.log('\n【第二十三轮 · 法术批】');
     eq('靖平敕：5+1×2=7 伤害', eng.st.p[1].hp, 33);
   }
 
-  // 爵制 / 神之一手 / 碎刃通神 / 请诣太素 / 糜毒世 / 君韬危 / 朔风霰雪
+  // 爵制：状态进场后才有启动式；R-27 随机获得，自己回合每回合一次
   {
     const { eng, io } = fresh();
-    give(eng, 0, '星陨');
-    give(eng, 0, '惊风刃');
+    const st = eng.st;
     const [j] = give(eng, 0, '爵制');
-    io.picks.push([eng.st.p[0].hand[0], eng.st.p[0].hand[1]]);
+    const a = give(eng, 0, '星陨')[0];
+    const b = give(eng, 0, '饮血剑')[0];
     await eng.playCard(j);
-    eq('爵制：弃二抽一 → 手牌 1', eng.st.p[0].hand.length, 1);
+    eq('爵制：打出当次不自动弃牌', st.p[0].hand.includes(a) && st.p[0].hand.includes(b), true);
+    eq('爵制：状态已在场', st.cards[j].zone, 'field');
+    const candidates = st.p[0].deck.filter((c) => st.category(c) === 'equip' && st.effectiveTier(c) === 1);
+    ok('爵制：牌堆存在 1 阶装备候选', candidates.length > 0);
+    io.picks.push([a], [b]);
+    const used = await eng.useActive(j);
+    eq('爵制：主动技发动成功', used, true);
+    eq('爵制：第一张决定阶数、第二张决定类型，两张均弃置', st.cards[a].zone, 'grave');
+    eq('爵制：第二张也弃置', st.cards[b].zone, 'grave');
+    eq(
+      '爵制：随机获得候选集合中的一张',
+      st.p[0].hand.filter((c) => candidates.includes(c)).length,
+      1,
+    );
+    eq('爵制：写入本回合已发动', st.cards[j].activeTurn, st.turn);
+    give(eng, 0, '神风', 2);
+    const again = canUseActive(st, 0, j);
+    ok('爵制：同一回合不能再次发动', !again.ok, again.why);
+    st.turn += 2;
+    st.active = 0;
+    const nextTurn = canUseActive(st, 0, j);
+    ok('爵制：下个自己的回合重新可用', nextTurn.ok, nextTurn.why);
   }
   {
     const { eng, io } = fresh();
@@ -4230,7 +4418,29 @@ console.log('\n【第二十三轮 · 法术批】');
     const [w] = give(eng, 0, '我视我图·天下覆');
     await eng.playCard(w);
     eq('我视我图：自己牌堆被除外', eng.st.p[0].deck.length, 0);
-    eq('我视我图：登记 5 回合后获胜', eng.st.delayed.length, 1);
+    eq('我视我图：不再使用回合开始延迟胜利', eng.st.delayed.some((d) => d.kind === 'win'), false);
+    eq('我视我图：从当前自己的回合开始计数', eng.st.worldEndCount[0], 0);
+    // 给双方补牌，避免牌堆耗尽判负干扰“五个自己的回合结束”的专项断言。
+    give(eng, 0, '神风', 30);
+    give(eng, 1, '神风', 30);
+    await eng.endTurn();
+    eq('我视我图：当前 P0 回合结束计第 1 次', eng.st.worldEndCount[0], 1);
+    eq('我视我图：第 1 次尚未获胜', eng.st.gameOver, null);
+    for (let i = 2; i <= 4; i++) {
+      await eng.beginTurn(); // P1
+      await eng.endTurn();
+      await eng.beginTurn(); // P0
+      await eng.endTurn();
+      eq(`我视我图：第 ${i} 次自己的回合结束`, eng.st.worldEndCount[0], i);
+      eq(`我视我图：第 ${i} 次尚未获胜`, eng.st.gameOver, null);
+    }
+    await eng.beginTurn(); // P1
+    await eng.endTurn();
+    await eng.beginTurn(); // P0，第 5 个自己的回合
+    eq('我视我图：第 5 个自己的回合仍未提前获胜', eng.st.gameOver, null);
+    await eng.endTurn();
+    eq('我视我图：第 5 次回合结束立即获胜', eng.st.gameOver, 0);
+    ok('我视我图：胜利战报明确为第 5 次自己的回合结束', eng.st.log.some((l) => l.includes('第 5 次自己的回合结束')));
   }
   {
     const { eng } = fresh();
@@ -4693,12 +4903,24 @@ console.log('\n【第二十四轮 · 读本回合统计】');
   {
     const { eng, io } = fresh();
     const [q] = give(eng, 0, '其人之道');
-    eng.st.p[0].stats.dmgTaken = 7;
+    eng.st.turnDmgTaken[0] = 7;
     eng.st.active = 1;
     eng.st.phase = 'play';
     io.responses.push(q);
     await eng.endTurn();
     eq('其人之道：反射 7 点伤害', eng.st.p[1].hp, 33);
+  }
+  {
+    // 自己上一回合自伤 7 不能污染对方回合：本回合只受 3，应只反射 3。
+    const { eng, io } = fresh();
+    const [q] = give(eng, 0, '其人之道');
+    eng.st.p[0].stats.dmgTaken = 7;
+    eng.st.turnDmgTaken = [3, 0];
+    eng.st.active = 1;
+    eng.st.phase = 'play';
+    io.responses.push(q);
+    await eng.endTurn();
+    eq('其人之道：不混入上一回合的 7 点', eng.st.p[1].hp, 37);
   }
 
   // 收之桑榆
@@ -4756,16 +4978,60 @@ console.log('\n【第二十四轮 · 延迟与引渡】');
     );
   }
 
-  // 袖里乾坤
+  // 袖里乾坤：双方场上/手牌混选，回合结束按各方数量等量返回，owner 不变。
   {
     const { eng, io } = fresh();
-    give(eng, 0, '星陨');
-    give(eng, 1, '星陨');
+    const [myField] = give(eng, 0, '天佑');
+    eng.st.placeToField(myField, 0);
+    const [oppField] = give(eng, 1, '天佑');
+    eng.st.placeToField(oppField, 1);
+    const [myHand] = give(eng, 0, '星陨');
+    const [oppHand] = give(eng, 1, '星陨');
     const [x] = give(eng, 0, '袖里乾坤');
-    io.picks.push([eng.st.p[0].hand[0], eng.st.p[1].hand[0]]);
+    eng.st.p[0].energy = 5;
+    io.choices.push(1); // 不发动聚神
+    io.picks.push([myField, oppHand]);
     await eng.playCard(x);
-    eq('袖里乾坤：两张被除外', eng.st.p[0].banished.length + eng.st.p[1].banished.length, 2);
-    eq('袖里乾坤：登记随机返回', eng.st.delayed.length, 1);
+    const fx = io.lastPickCtx?.zones;
+    ok('袖里乾坤：选牌上下文包含场上与手牌两个区域', !!fx && fx.field.includes(myField) && fx.hand.includes(oppHand));
+    eq('袖里乾坤：P0 配额 1', fx?.quota[0], 1);
+    eq('袖里乾坤：P1 配额 1', fx?.quota[1], 1);
+    eq('袖里乾坤：场上牌可以被选中除外', eng.st.cards[myField].zone, 'banished');
+    eq('袖里乾坤：对方手牌可以被选中除外', eng.st.cards[oppHand].zone, 'banished');
+    eq('袖里乾坤：未选的我方手牌留下', eng.st.cards[myHand].zone, 'hand');
+    eq('袖里乾坤：未选的对方场牌留下', eng.st.cards[oppField].zone, 'field');
+    const d = eng.st.delayed.find((d) => d.kind === 'shuffleHand');
+    eq('袖里乾坤：记录 P0 归还数量 1', d?.kind === 'shuffleHand' ? d.counts?.[0] : undefined, 1);
+    eq('袖里乾坤：记录 P1 归还数量 1', d?.kind === 'shuffleHand' ? d.counts?.[1] : undefined, 1);
+    const owners = [myField, oppHand].map((c) => eng.st.cards[c].owner);
+    await eng.endTurn();
+    const returned = [myField, oppHand];
+    ok('袖里乾坤：两张均在回合结束回到手牌', returned.every((c) => eng.st.cards[c].zone === 'hand'));
+    eq('袖里乾坤：P0 等量获得 1 张', returned.filter((c) => eng.st.cards[c].zoneOwner === 0).length, 1);
+    eq('袖里乾坤：P1 等量获得 1 张', returned.filter((c) => eng.st.cards[c].zoneOwner === 1).length, 1);
+    ok('袖里乾坤：所有权不变', returned.every((c, i) => eng.st.cards[c].owner === owners[i]));
+    const beforeGraveOwner = eng.st.cards[myField].owner;
+    eng.st.toGrave(myField, false, true);
+    eq('袖里乾坤：返还后送墓仍进原拥有者墓地', beforeGraveOwner === 0 ? eng.st.p[0].grave.includes(myField) : eng.st.p[1].grave.includes(myField), true);
+  }
+  {
+    const { eng, io } = fresh();
+    give(eng, 0, '星陨', 3);
+    give(eng, 1, '星陨', 3);
+    const [x] = give(eng, 0, '袖里乾坤');
+    eng.st.p[0].energy = 5;
+    io.choices.push(0); // 第 0 项：消耗灵能发动聚神
+    io.picks.push([...eng.st.p[0].hand.slice(0, 2), ...eng.st.p[1].hand.slice(0, 2)]);
+    await eng.playCard(x);
+    eq('袖里乾坤·聚神：P0 配额 2', io.lastPickCtx?.zones?.quota[0], 2);
+    eq('袖里乾坤·聚神：P1 配额 2', io.lastPickCtx?.zones?.quota[1], 2);
+    eq('袖里乾坤·聚神：共除外 4 张', eng.st.delayed.find((d) => d.kind === 'shuffleHand')?.kind === 'shuffleHand'
+      ? (eng.st.delayed.find((d) => d.kind === 'shuffleHand') as { cards: number[] }).cards.length
+      : -1, 4);
+    await eng.endTurn();
+    eq('袖里乾坤·聚神：P0 取回 2 张', eng.st.p[0].hand.filter((c) => eng.st.cards[c].zone === 'hand').length >= 2, true);
+    const shuffled = eng.st.delayed.find((d) => d.kind === 'shuffleHand');
+    eq('袖里乾坤·聚神：延迟项已处理', shuffled, undefined);
   }
 
   // 源头活水：置入牌河 + 抽 2 + 本回合不能引渡
@@ -4791,13 +5057,20 @@ console.log('\n【第二十四轮 · 延迟与引渡】');
     eq('僵毒：牌河空 → 5 伤害', eng.st.p[0].hp, 25);
   }
 
-  // 朝社参
+  // 朝社参：R-27 随机除外，不提供全牌库自选
   {
     const { eng, io } = fresh();
-    const [z] = give(eng, 0, '朝社参');
-    io.picks.push([eng.st.p[0].deck[0]]);
-    await eng.playCard(z);
-    eq('朝社参：除外 1 张', eng.st.p[0].banished.length, 1);
+    const st = eng.st;
+    const z = mint(eng, 0, '朝社参');
+    const pool = [...st.p[0].deck];
+    const expectedRng = new Rng(1);
+    expectedRng.setState(st.rng.getState());
+    expectedRng.shuffle(pool);
+    const expected = pool[0];
+    await EFFECTS['朝社参']({ st, io, link: fakeChainLink({ card: z, caster: 0, id: 92, name: '朝社参', speed: 0 }) });
+    eq('朝社参：除外 1 张', st.p[0].banished.length, 1);
+    eq('朝社参：除外 RNG 选出的实例', st.cards[expected].zone, 'banished');
+    eq('朝社参：没有发起选牌提问', io.lastPickCtx == null, true);
   }
 }
 
@@ -4945,9 +5218,54 @@ console.log('\n【主动技 · 一回合一次（一轮两次）】');
     eng.st.placeToField(pot, 0);
     io.picks.push([eng.st.p[1].hand[0], eng.st.p[1].hand[1]]);
     await eng.useActive(pot);
+    const held = [...eng.st.cards[pot].linked];
     eng.st.toGrave(pot);
-    eq('上相壶被破坏：收纳的牌留在除外区', eng.st.p[1].banished.length, 2);
-    eq('上相壶被破坏：不再有归还登记以外的去向', eng.st.p[1].hand.length, 0);
+    eq('上相壶被破坏：壶自身除外', eng.st.cards[pot].zone, 'banished');
+    eq('上相壶被破坏：壶进入拥有者 P0 的除外区', eng.st.p[0].banished.includes(pot), true);
+    eq('上相壶被破坏：收纳的牌留在 P1 除外区', eng.st.p[1].banished.length, 2);
+    ok(
+      '上相壶被破坏：两张收纳牌均标记永久除外',
+      held.every((c) => eng.st.cards[c].permanentlyBanished === true),
+    );
+    eq('上相壶被破坏：取消到期归还', eng.st.delayed.some((d) => d.kind === 'potReturn'), false);
+    eng.st.turn = 4;
+    await eng.beginTurn();
+    await eng.endTurn();
+    eq('上相壶被破坏：到期也不回手', eng.st.p[1].hand.length, 0);
+    const locked = eng.st.p[1].banished.filter((c) => eng.st.cards[c].permanentlyBanished);
+    const before = eng.st.p[1].hand.length;
+    for (const c of locked) eng.st.place(c, 'hand', 1);
+    eq('永久除外：任何回手迁移均被拒绝', eng.st.p[1].hand.length, before);
+    ok('永久除外：仍留在除外区', locked.every((c) => eng.st.cards[c].zone === 'banished'));
+  }
+
+  // 上相壶被弹回手牌（非破坏）：收纳牌同样永久除外，壶本身不因此除外。
+  {
+    const { eng, io } = fresh();
+    give(eng, 1, '星陨', 1);
+    const pot = mint(eng, 0, '上相壶');
+    eng.st.placeToField(pot, 0);
+    io.picks.push([eng.st.p[1].hand[0]]);
+    await eng.useActive(pot);
+    const held = eng.st.cards[pot].linked[0];
+    eng.st.place(pot, 'hand', 0);
+    eq('上相壶回手：壶进入手牌而非除外区', eng.st.cards[pot].zone, 'hand');
+    eq('上相壶回手：关联清空', eng.st.cards[pot].linked.length, 0);
+    eq('上相壶回手：收纳牌永久除外', eng.st.cards[held].permanentlyBanished === true, true);
+    eq('上相壶回手：延迟归还取消', eng.st.delayed.some((d) => d.kind === 'potReturn'), false);
+  }
+  {
+    const { eng, io } = fresh();
+    give(eng, 1, '星陨', 1);
+    const pot = mint(eng, 0, '上相壶');
+    eng.st.placeToField(pot, 0);
+    io.picks.push([eng.st.p[1].hand[0]]);
+    await eng.useActive(pot);
+    const held = eng.st.cards[pot].linked[0];
+    eng.st.place(held, 'hand', 1); // 模拟其他效果先把牌从除外区取回
+    eng.st.toBanished(pot, true);
+    eq('上相壶离场：已被取回的收纳牌也追回除外', eng.st.cards[held].zone, 'banished');
+    eq('上相壶离场：追回后同样永久除外', eng.st.cards[held].permanentlyBanished, true);
   }
 
   // 司天布序神卷：占卜 2 → 免灵能释放可用的牌 → 耐久 -1
@@ -5071,6 +5389,34 @@ console.log('\n【第二十六轮 · 抽牌与光环】');
     await eng.playCard(t);
     eq('调杼柚：场上那张回到手牌', eng.st.cards[a].zone, 'hand');
     eq('调杼柚：手牌那张上了场', eng.st.cards[b].zone, 'field');
+  }
+  {
+    // R-49：法术不能与场上状态互换；非法组合不改变任何区域。
+    const { eng, io } = fresh();
+    const status = mint(eng, 0, '天佑');
+    eng.st.placeToField(status, 0);
+    const [spell] = give(eng, 0, '星陨');
+    const [t] = give(eng, 0, '调杼柚');
+    io.picks.push([status, spell]);
+    await eng.playCard(t);
+    eq('调杼柚：状态仍在场上', eng.st.cards[status].zone, 'field');
+    eq('调杼柚：法术仍在手牌', eng.st.cards[spell].zone, 'hand');
+    ok(
+      '调杼柚：战报说明位置不合法',
+      eng.st.log.some((l) => l.includes('位置不合法')),
+    );
+  }
+  {
+    // 状态换回手牌不是破坏，但临时护甲必须随离场收回。
+    const { eng, io } = fresh();
+    const a = mint(eng, 0, '天佑');
+    eng.st.placeToField(a, 0);
+    const [b] = give(eng, 0, '生生流转');
+    const [t] = give(eng, 0, '调杼柚');
+    io.picks.push([a, b]);
+    await eng.playCard(t);
+    eq('调杼柚：天佑回到手牌', eng.st.cards[a].zone, 'hand');
+    eq('调杼柚：天佑的 12 临时护甲已收回', eng.st.p[0].armor, 0);
   }
 
   // 镜花水月：离场时生命回到记录值
@@ -5682,20 +6028,19 @@ console.log('\n【第二十九轮 · 聚神询问】');
   const [xy] = give(eng, 0, '星陨');
   io.targets.push({ kind: 'hero', player: 1 });
   const [t] = give(eng, 1, '袖里乾坤');
-  // "自己和对手各一张"（聚神对手侧多一张）：P1 自己 1 张 + P0 2 张
+  // 聚神：施法者为 P1，双方各选 2 张，共一次四人选择。
   give(eng, 0, '安如山', 3);
-  const [mine] = give(eng, 1, '安如山');
+  give(eng, 1, '安如山', 3);
   eng.st.p[1].energy = 2;
   io.responses.push(t);
   io.choices.push(0);
-  io.picks.push([mine]);
-  io.picks.push([...eng.st.p[0].hand.slice(0, 2)]);
+  io.picks.push([...eng.st.p[1].hand.slice(0, 2), ...eng.st.p[0].hand.slice(0, 2)]);
   await eng.playCard(xy);
   ok(
     '连锁响应也会询问聚神',
     io.choicesAsked.filter((s) => s.includes('聚神')).length > 0,
   );
-  eq('连锁响应聚神：除外 3 张（额外多选 1）', eng.st.p[0].banished.length + eng.st.p[1].banished.length, 3);
+  eq('连锁响应聚神：双方各 2 张，共除外 4 张', eng.st.p[0].banished.length + eng.st.p[1].banished.length, 4);
   eq('  瞬发免费，聚神加价也免（灵能没动）', eng.st.p[1].energy, 2);
 }
 
@@ -6112,10 +6457,11 @@ console.log('\n【第三十三轮 · 易伤入口收口 + 靡毒/竹取/邀战/�
   st.p[0].energy = 5;
   st.p[1].energy = 1;
   io.picks.push([xy]); // P1 选拒绝之外的牌：打出星陨
-  io.targets.push({ kind: 'hero', player: 1 }); // 打向自己（确定性）
+  io.targets.push({ kind: 'hero', player: 0 }); // 星陨只能选择 P1 的对方（P0）
   await eng.playCard(yz);
   await eng.flushPointsPublic();
-  eq('邀战：P1 立刻打出星陨（6 伤打自己）', st.p[1].hp, 34);
+  eq('邀战：P1 立刻打出星陨（6 伤打 P0）', st.p[0].hp, 34);
+  eq('邀战：星陨不会违规改打施法者自己', st.p[1].hp, 40);
   eq('邀战：打出花了 P1 的灵能', st.p[1].energy, 0);
 }
 {
@@ -6334,7 +6680,7 @@ console.log('\n【第三十四轮 · 月下美人/帝观元/心腹之患/霞羽�
   eq('通用余烬：抽 1', st.p[0].hand.length, handN + 1);
 }
 {
-  // 五仙蛊：装备给对手 + 全局禁升阶 + 禁除外墓地牌河
+  // 五仙蛊：装备给对手 + 全局禁升阶 + 只禁止装备方除外自己的墓地/牌河
   const { eng, io } = fresh();
   const st = eng.st;
   const [gx] = give(eng, 0, '百彩青髓·五仙蛊');
@@ -6344,8 +6690,22 @@ console.log('\n【第三十四轮 · 月下美人/帝观元/心腹之患/霞羽�
   eq('五仙蛊：装备到了对手场上', st.p[1].field.some((c) => st.name(c) === '百彩青髓·五仙蛊'), true);
   const [gyCard] = give(eng, 1, '星陨');
   st.toGrave(gyCard);
+  st.effectActor = 1; // P1 自己发动除外
+  st.toBanished(gyCard, true); // force 只跳过破坏保护，不能跳过五仙蛊禁令
+  eq('五仙蛊：装备方无法除外自己墓地的牌（含强制除外）', st.cards[gyCard].zone, 'grave');
+  st.effectActor = 0; // 对手 P0 发动除外，不应被 P1 的自我限制挡住
   st.toBanished(gyCard);
-  eq('五仙蛊：无法除外墓地的牌', st.cards[gyCard].zone, 'grave');
+  eq('五仙蛊：对手仍可除外装备方墓地的牌', st.cards[gyCard].zone, 'banished');
+  st.effectActor = null;
+  const [riverCard] = give(eng, 1, '神风');
+  st.toGrave(riverCard, true);
+  st.cards[riverCard].zone = 'river';
+  st.p[1].grave = st.p[1].grave.filter((c) => c !== riverCard);
+  st.p[1].river.push(riverCard);
+  st.effectActor = 1;
+  st.toBanished(riverCard);
+  eq('五仙蛊：装备方同样不能除外自己牌河的牌', st.cards[riverCard].zone, 'river');
+  st.effectActor = null;
 }
 {
   // 没有你的未来：标记牌 + 相邻牌入手并本回合免费
@@ -6377,9 +6737,49 @@ console.log('\n【第三十四轮 · 月下美人/帝观元/心腹之患/霞羽�
   io.choices.push(0);
   st.draw(1, 1);
   await eng.flushPointsPublic();
-  eq('罗刹念：生命与上限减半（15/20）', st.p[1].hp === 15 && st.p[1].maxHp === 20, true);
-  eq('罗刹念：选项 1 已记录', st.p[1].luochaChosen, 1);
+  eq('罗刹念：生命与上限减半（30 时为 10/20）', st.p[1].hp === 10 && st.p[1].maxHp === 20, true);
+  eq('罗刹念：选项 1 已记录在对局级记忆', st.luochaChosen, 1);
   eq('罗刹念：释放后进墓地', luocha.every((c) => st.cards[c].zone === 'grave' || st.p[1].deck.includes(c)), true);
+}
+{
+  // 罗刹念衍生细则：30/40 → 10/20（同步扣上限减少的 20，不是当前生命减半）。
+  const { eng, io } = fresh();
+  const st = eng.st;
+  st.p[1].hp = 30;
+  io.choices.push(0);
+  await EFFECTS['罗刹念']({ st, io, link: fakeChainLink({ card: null, caster: 1, id: 1, name: '罗刹念', speed: 1 }) });
+  eq('罗刹念：上限 40→20', st.p[1].maxHp, 20);
+  eq('罗刹念：当前生命 30−20=10', st.p[1].hp, 10);
+  eq('罗刹念：生命降低不记伤害', st.p[1].stats.dmgTaken, 0);
+}
+{
+  const { eng, io } = fresh();
+  const st = eng.st;
+  give(eng, 1, '星陨', 9);
+  st.p[1].handLimit = 6;
+  io.choices.push(1);
+  await EFFECTS['罗刹念']({ st, io, link: fakeChainLink({ card: null, caster: 1, id: 1, name: '罗刹念', speed: 1 }) });
+  eq('罗刹念：手牌上限 6→3', st.p[1].handLimit, 3);
+  eq('罗刹念：9 张手牌弃至 3 张', st.p[1].hand.length, 3);
+}
+{
+  const { eng, io } = fresh();
+  const st = eng.st;
+  for (const c of [...st.p[1].deck]) st.place(c, 'banished', 1);
+  for (let i = 0; i < 7; i++) {
+    const c = st.makeCard('星陨', 1);
+    st.place(c, 'deck', 1);
+  }
+  const deck = st.p[1].deck;
+  const bottomThree = deck.slice(-3);
+  io.choices.push(2);
+  await EFFECTS['罗刹念']({ st, io, link: fakeChainLink({ card: null, caster: 1, id: 1, name: '罗刹念', speed: 1 }) });
+  eq('罗刹念：牌堆 7→4', st.p[1].deck.length, 4);
+  ok('罗刹念：从底部移除 3 张', bottomThree.every((c) => st.cards[c].zone === 'banished'));
+  eq('罗刹念：全局记忆跨玩家共享', st.luochaChosen, 4);
+  io.choices.push(0);
+  await EFFECTS['罗刹念']({ st, io, link: fakeChainLink({ card: null, caster: 0, id: 2, name: '罗刹念', speed: 1 }) });
+  eq('罗刹念：P0 不能重复 P1 已选的第三项，本次选到第一项', st.luochaChosen, 5);
 }
 
 // ================================================================ 卡组构筑（2026-10-21）
@@ -7103,6 +7503,459 @@ console.log('\n【2026-12-02 裁决批 · 照骨鉴/众妙之门/心腹之患/�
   const [j] = give(eng, 0, '疾风三刀');
   await eng.playCard(j);
   eq('疾风三刀：阶数相同 → 恢复被截断（仍 2）', eng.st.p[0].energy, 2);
+}
+
+// ================================================================ 单人 AI 策略
+
+console.log('\n【单人 AI · 公开信息与合法决策】');
+{
+  const { eng } = fresh();
+  const ai = new StandardAI(7, 0);
+  eng.st.p[1].hp = 6;
+  eng.st.p[0].baseAtk = 8;
+  const attack = ai.plan(eng.st);
+  ok('斩杀线足够时优先攻击', attack?.action === 'attack', attack?.label);
+  const target = ai.answer('target', {
+    title: '攻击哪个目标？',
+    targets: [{ kind: 'hero', player: 1 }, { kind: 'hero', player: 0 }],
+    labels: ['对方英雄', '己方英雄'],
+    optional: false,
+  }) as Target;
+  eq('攻击提问选择敌方英雄', JSON.stringify(target), JSON.stringify({ kind: 'hero', player: 1 }));
+
+  // 满血且只有己方增益时，净化没有任何值得支付的去除收益，不应主动打出。
+  const { eng: purgeEng } = fresh();
+  const purgeAI = new StandardAI(7, 0);
+  const [purge] = give(purgeEng, 0, '净化');
+  const [fortify] = give(purgeEng, 0, '安如山');
+  purgeEng.st.place(fortify, 'field', 0);
+  purgeEng.st.p[0].energy = 6;
+  purgeEng.st.p[0].baseAtk = 0;
+  purgeEng.st.active = 0;
+  purgeEng.st.phase = 'play';
+  purgeEng.st.turn = 2;
+  purgeAI.noteState(purgeEng.st);
+  const purgePlan = purgeAI.plan(purgeEng.st);
+  ok('满血无敌方状态时不打出净化', purgePlan?.action !== 'play' || purgePlan.card !== purge,
+    JSON.stringify(purgePlan));
+  purgeEng.st.p[0].hp = 39;
+  purgeAI.noteState(purgeEng.st);
+  const lowHealPlan = purgeAI.plan(purgeEng.st);
+  ok('只为一点治疗不拆关键减伤', lowHealPlan?.action !== 'play' || lowHealPlan.card !== purge,
+    JSON.stringify(lowHealPlan));
+  const { eng: permanentEng } = fresh();
+  const permanentAI = new StandardAI(7, 0);
+  const [purge2] = give(permanentEng, 0, '净化');
+  const [infinite] = give(permanentEng, 1, '无限武装');
+  permanentEng.st.place(infinite, 'field', 1);
+  permanentEng.st.p[0].energy = 6;
+  permanentEng.st.p[0].baseAtk = 0;
+  permanentEng.st.active = 0;
+  permanentEng.st.phase = 'play';
+  permanentEng.st.turn = 2;
+  permanentAI.noteState(permanentEng.st);
+  const permanentPlan = permanentAI.plan(permanentEng.st);
+  ok('敌方可拆常驻状态不会被当作无目标', permanentPlan?.action === 'play' && permanentPlan.card === purge2,
+    JSON.stringify(permanentPlan));
+
+  const pick = ai.answer('pick', {
+    title: '选择一张卡弃置',
+    cards: [11, 22, 33],
+    labels: ['星陨：造成 6 点伤害', '普通状态', '抽两张牌'],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  ok('负面弃牌优先保留高价值卡', !pick.includes(11), JSON.stringify(pick));
+
+  const discardTwo = ai.answer('pick', {
+    title: '选择两张卡弃置',
+    cards: [11, 22, 33],
+    labels: ['星陨：造成 6 点伤害', '普通状态', '抽两张牌'],
+    min: 2,
+    max: 2,
+    optional: false,
+  }) as CardId[];
+  eq('强制弃两张时严格选择两张', discardTwo.length, 2);
+  ok('两张弃牌仍优先保留高价值卡', !discardTwo.includes(11), JSON.stringify(discardTwo));
+
+  // 用真实实例建立 P0/P1 归属；AI 为 P0 时，P1 是敌方。
+  const [ownBuff] = give(eng, 0, '蓄势');
+  const [enemyDebuff] = give(eng, 1, '禁言');
+  eng.st.place(ownBuff, 'field', 0);
+  eng.st.place(enemyDebuff, 'field', 1);
+  ai.noteState(eng.st);
+  const purgeAnswer = ai.answer('pick', {
+    title: '【净化】选择要破坏的状态牌',
+    cards: [ownBuff, enemyDebuff],
+    labels: [`P0【${eng.st.name(ownBuff)}】`, `P1【${eng.st.name(enemyDebuff)}】`],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('净化优先破坏敌方减益而非己方增益', purgeAnswer[0], enemyDebuff);
+  const [ownRoot] = give(eng, 0, '安如山');
+  const [ownCurse] = give(eng, 0, '槐阴鬼');
+  eng.st.place(ownRoot, 'field', 0);
+  eng.st.place(ownCurse, 'field', 0);
+  ai.noteState(eng.st);
+  const ownMixedPurge = ai.answer('pick', {
+    title: '【净化】选择要破坏的状态牌',
+    cards: [ownRoot, ownCurse],
+    labels: [`P0【${eng.st.name(ownRoot)}】`, `P0【${eng.st.name(ownCurse)}】`],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('己方混合状态优先驱散持续减益', ownMixedPurge[0], ownCurse);
+
+  const [ownStar] = give(eng, 0, '星陨');
+  const [ownBlank] = give(eng, 0, '兵粮寸断');
+  ai.noteState(eng.st);
+  const exchange = ai.answer('pick', {
+    title: '【偷梁换柱】选择自己 1 张手牌交给对手',
+    cards: [ownStar, ownBlank],
+    labels: [eng.st.name(ownStar), eng.st.name(ownBlank)],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('偷梁换柱交出低价值牌而非星陨', exchange[0], ownBlank);
+  const banishOwn = ai.answer('pick', {
+    title: '【袖里乾坤】选择自己的一张手牌除外',
+    cards: [ownStar, ownBlank],
+    labels: [eng.st.name(ownStar), eng.st.name(ownBlank)],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('袖里乾坤优先除外低价值牌', banishOwn[0], ownBlank);
+  const resonanceExchange = ai.answer('pick', {
+    title: '【共鸣·偷梁换柱】选择交给对手的一张手牌',
+    cards: [ownStar, ownBlank],
+    labels: [`P0【${eng.st.name(ownStar)}】`, `P0【${eng.st.name(ownBlank)}】`],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('共鸣偷梁换柱仍把我方手牌视为代价', resonanceExchange[0], ownBlank);
+  const huairou = ai.answer('pick', {
+    title: '【怀柔】交出哪一张手牌？',
+    cards: [ownStar, ownBlank],
+    labels: [eng.st.name(ownStar), eng.st.name(ownBlank)],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('怀柔交出低价值手牌', huairou[0], ownBlank);
+  const fallback = new StandardAI(7, 0).answer('pick', {
+    title: '选择自己的一张手牌弃置',
+    cards: [999001, 999002],
+    labels: ['星陨：造成 6 点伤害', '普通状态'],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('无归属时自己的弃置仍按低价值', fallback[0], 999002);
+  const sleeveCards = [9101, 9102, 9201, 9202];
+  const sleevePick = new StandardAI(7, 0).answer('pick', {
+    title: '【袖里乾坤】为双方各选 1 张牌除外',
+    cards: sleeveCards,
+    labels: sleeveCards.map(() => '手牌（保密）'),
+    min: 2,
+    max: 2,
+    optional: false,
+    zones: {
+      field: [], hand: sleeveCards, quota: [1, 1],
+      owners: { 9101: 0, 9102: 0, 9201: 1, 9202: 1 },
+    },
+  }) as CardId[];
+  eq('袖里乾坤 AI：共选 2 张', sleevePick.length, 2);
+  eq('袖里乾坤 AI：P0 恰好 1 张', sleevePick.filter((c) => c < 9200).length, 1);
+  eq('袖里乾坤 AI：P1 恰好 1 张', sleevePick.filter((c) => c >= 9200).length, 1);
+  const [jingStar] = give(eng, 0, '星陨');
+  const [jingStudy] = give(eng, 0, '长考');
+  ai.noteState(eng.st);
+  const jingping = ai.answer('pick', {
+    title: '【靖平敕】舍弃一张阶数与类型都相同的牌',
+    cards: [jingStar, jingStudy],
+    labels: [eng.st.name(jingStar), eng.st.name(jingStudy)],
+    min: 1,
+    max: 1,
+    optional: false,
+  }) as CardId[];
+  eq('靖平敕舍弃低价值牌并保留星陨', jingping[0], jingStudy);
+
+  const recycle = ai.answer('pick', {
+    title: '【燕筑垒】选择返回牌组的装备（1~3 张）',
+    cards: [11, 22, 33],
+    labels: ['饮血剑', '万宝符', '月下美人'],
+    min: 1,
+    max: 3,
+    optional: false,
+  }) as CardId[];
+  eq('燕筑垒正向多选取满三件', recycle.length, 3);
+
+  const [enemyStar] = give(eng, 1, '星陨');
+  const [enemyBlade] = give(eng, 1, '饮血剑');
+  const [enemyHidden] = give(eng, 1, '兵粮寸断');
+  ai.noteState(eng.st);
+  const careless = ai.answer('pick', {
+    title: '【不可大意】破坏对方两张牌',
+    cards: [enemyStar, enemyBlade, enemyHidden],
+    labels: ['P1【星陨】', 'P1【饮血剑】', '一张未知的手牌'],
+    min: 1,
+    max: 2,
+    optional: false,
+  }) as CardId[];
+  eq('不可大意优先破坏两张', careless.length, 2);
+  ok('不可大意优先拆高价值公开牌', careless.includes(enemyStar) || careless.includes(enemyBlade), JSON.stringify(careless));
+
+  const bell = ai.answer('pick', {
+    title: '【唤魂铃】除外自己墓地最多 3 张牌',
+    cards: [11, 22, 33],
+    labels: ['星陨', '普通状态', '饮血剑'],
+    min: 1,
+    max: 3,
+    optional: true,
+  }) as CardId[];
+  eq('唤魂铃为打满伤害除外三张', bell.length, 3);
+
+  const cihang = ai.answer('pick', {
+    title: '【慈航屠刀】除外对方两张手牌',
+    cards: [enemyStar, enemyHidden],
+    labels: ['一张未知的手牌', '一张未知的手牌'],
+    min: 1,
+    max: 2,
+    optional: false,
+  }) as CardId[];
+  eq('慈航屠刀尽可能除外两张', cihang.length, 2);
+
+  const fullHeal = ai.answer('pick', {
+    title: '【霞羽客】可弃置任意张手牌，恢复弃置牌阶数和 ×2 的生命',
+    cards: [11, 22],
+    labels: ['星陨', '普通状态'],
+    min: 1,
+    max: 2,
+    optional: true,
+  }) as CardId[];
+  eq('满血霞羽客取消弃牌', fullHeal.length, 0);
+  eng.st.p[0].hp = 36;
+  ai.noteState(eng.st);
+  const woundedHeal = ai.answer('pick', {
+    title: '【霞羽客】可弃置任意张手牌，恢复弃置牌阶数和 ×2 的生命',
+    cards: [11, 22],
+    labels: ['星陨', '普通状态'],
+    min: 1,
+    max: 2,
+    optional: true,
+  }) as CardId[];
+  ok('残血霞羽客至少弃一张且不超过上限', woundedHeal.length >= 1 && woundedHeal.length <= 2,
+    JSON.stringify(woundedHeal));
+
+  eng.st.p[0].hand = [];
+  ai.noteState(eng.st);
+  const caiyinSkip = ai.answer('choice', {
+    title: '【采音】是否用任意张手牌替换牌堆底的 3 张牌？',
+    options: ['使用', '跳过'],
+    hints: ['牌堆底：星陨、神风、长考', '以此法置入牌堆底的牌数 < 2 会失去 5 生命'],
+  });
+  eq('采音不足两张手牌时跳过', caiyinSkip, 1);
+  const caiyinPick = ai.answer('pick', {
+    title: '【采音】选要放到牌堆底的手牌（最多 3 张）',
+    cards: [11, 22, 33],
+    labels: ['星陨', '神风', '长考'],
+    min: 0,
+    max: 3,
+    optional: true,
+  }) as CardId[];
+  ok('采音选择发动后放满至少两张', caiyinPick.length >= 2, JSON.stringify(caiyinPick));
+
+  const resonanceYes = ai.answer('resonance', {
+    card: 11,
+    name: '共鸣·星陨',
+    trigger: '你打出了法术牌',
+    prompt: '造成 6 点伤害',
+    owner: 0,
+  });
+  eq('有利共鸣会发动', resonanceYes, true);
+  const resonanceNo = ai.answer('resonance', {
+    card: 22,
+    name: '余烬·普通状态',
+    trigger: '回合结束',
+    prompt: '失去 5 点生命',
+    owner: 0,
+    kind: 'ember',
+  });
+  eq('低收益失血共鸣不发动', resonanceNo, false);
+
+  const scry = ai.answer('scry', {
+    cards: [101, 102, 103],
+    labels: ['造成 6 点伤害', '抽两张牌', '失去 5 点生命'],
+    maxBottom: 1,
+    fromBottom: false,
+  }) as { order: CardId[]; toBottom: CardId[] };
+  const all = [...scry.order, ...scry.toBottom];
+  eq('占卜 order+toBottom 不重不漏', [...all].sort((a, b) => a - b).join(','), '101,102,103');
+  ok('占卜把低收益牌沉底且不超上限', scry.toBottom.length <= 1 && scry.toBottom[0] === 103, JSON.stringify(scry));
+
+  // 对手手牌在掩码视图中必须失去身份；策略只能看到保密标签。
+  const [secret] = give(eng, 0, '星陨');
+  const masked = hydrateView(viewOf(eng.st, 1) as Record<string, unknown>);
+  const own = new StandardAI(7, 1);
+  ok('AI 视图中对方手牌 defId 已隐藏', masked.cards[secret].defId < 0);
+  const ctx = {
+    title: '选择对方一张手牌弃置',
+    cards: [secret],
+    labels: ['一张未知的手牌'],
+    min: 1,
+    max: 1,
+    optional: false,
+  };
+  eq('定向保密提问仍可合法选择实例', JSON.stringify(own.answer('pick', ctx)), JSON.stringify([secret]));
+}
+
+console.log('\n【单人 AI · 法术斩杀目标真实结算】');
+{
+  const { eng, io } = fresh();
+  const ai = new StandardAI(77, 0);
+  eng.st.p[0].energy = 6;
+  eng.st.p[0].baseAtk = 0;
+  eng.st.p[0].attacksUsed = 99;
+  eng.st.p[1].hp = 6;
+  const [star] = give(eng, 0, '星陨');
+  const [bell] = give(eng, 1, '唤魂铃');
+  eng.st.place(bell, 'field', 1);
+  eng.st.p[0].river = [];
+  eng.st.p[1].river = [];
+  eng.st.timingMode = 'off';
+  const captured: { seen: TargetCtx | null; picked: Target | null } = { seen: null, picked: null };
+  io.askTarget = async (_p, ctx) => {
+    captured.seen = ctx;
+    ai.noteState(hydrateView(viewOf(eng.st, 0) as Record<string, unknown>));
+    captured.picked = ai.answer('target', ctx) as Target;
+    return captured.picked;
+  };
+  const masked = hydrateView(viewOf(eng.st, 0) as Record<string, unknown>);
+  ai.noteState(masked);
+  const intent = ai.plan(masked);
+  ok('斩杀场景仍选择打出星陨', intent?.action === 'play' && intent.card === star, JSON.stringify(intent));
+  await eng.playCard(star);
+  eq('伤害上下文携带星陨基础伤害', captured.seen?.damage, 6);
+  ok('星陨目标为英雄而非唤魂铃', captured.picked?.kind === 'hero' && captured.picked.player === 1,
+    JSON.stringify({ picked: captured.picked, targets: captured.seen?.targets }));
+  ok('星陨实际命中英雄并获胜', eng.st.p[1].hp <= 0 && eng.st.gameOver === 0,
+    `hp=${eng.st.p[1].hp} gameOver=${eng.st.gameOver}`);
+}
+
+console.log('\n【本轮审计 · 目标/回顾/占卜/连锁回归】');
+{
+  // R-01：选择宝具必须真实扣耐久，不能只把 target 存在连锁项里。
+  const { eng, io } = fresh();
+  eng.st.timingMode = 'off';
+  const [star] = give(eng, 0, '星陨');
+  const bell = mint(eng, 1, '唤魂铃');
+  eng.st.placeToField(bell, 1);
+  io.targets.push({ kind: 'equip', card: bell });
+  await eng.playCard(star);
+  eq('R-01 星陨所选宝具耐久 5 → 0', eng.st.cards[bell].dur, 0);
+  eq('R-01 星陨击毁宝具后入墓', eng.st.cards[bell].zone, 'grave');
+  eq('R-01 无贯通时溢出不打英雄', eng.st.p[1].hp, 40);
+}
+{
+  // R-46：对方回合外响应打出的牌也进入最近记录，并保留发动时等阶。
+  const { eng } = fresh();
+  eng.st.recentPlayed = [
+    { card: 101, name: '星陨', caster: 0, turn: 3, tier: 2 },
+    { card: 102, name: '神风', caster: 1, turn: 3, tier: 1 },
+    { card: 103, name: '轻雷落', caster: 0, turn: 3, tier: 3 },
+  ];
+  const [blade] = give(eng, 0, '疾风三刀');
+  eng.st.timingMode = 'off';
+  let prev: { name: string; caster: PlayerId; tier: number }[] | undefined;
+  const original = EFFECTS['疾风三刀'];
+  EFFECTS['疾风三刀'] = async (ctx) => {
+    prev = ctx.link.payload.recentBefore as typeof prev;
+    await original(ctx);
+  };
+  try {
+    await eng.playCard(blade);
+  } finally {
+    EFFECTS['疾风三刀'] = original;
+  }
+  eq('R-46 疾风三刀回顾三张', prev?.length, 3);
+  eq('R-46 包含对方打出的神风', prev?.some((r) => r.name === '神风' && r.caster === 1), true);
+  eq('R-46 等阶取宣告时快照', prev?.map((r) => r.tier).join(','), '2,1,3');
+}
+{
+  // 占卜放到牌底的牌仍是本次“从中选一张”的候选。
+  const { eng, io } = fresh();
+  eng.st.timingMode = 'off';
+  const [road] = give(eng, 0, '分岔路口');
+  const choices = eng.st.p[0].deck.slice(0, 3);
+  const bottom = choices[2];
+  io.scryAnswers.push({ order: [choices[0], choices[1]], toBottom: [bottom] });
+  io.picks.push([bottom]);
+  await eng.playCard(road);
+  eq('占卜放牌底后仍可被选入手牌', eng.st.cards[bottom].zone, 'hand');
+}
+{
+  // 多个命运预兆按攻击者分别排队，一次伤害只消费一个。
+  const { eng } = fresh();
+  eng.st.pendingReveals.push(
+    { owner: 0, source: '命运预兆' },
+    { owner: 0, source: '命运预兆' },
+    { owner: 1, source: '命运预兆' },
+  );
+  await dealDamage(eng.st, new ScriptedIO(), 0, { kind: 'hero', player: 1 }, 1, { kind: 'spell' });
+  eq('命运预兆：P0 一次伤害后还剩一个', eng.st.pendingReveals.filter((r) => r.owner === 0).length, 1);
+  eq('命运预兆：P1 的队列不被误消费', eng.st.pendingReveals.filter((r) => r.owner === 1).length, 1);
+}
+{
+  // 跳过出牌阶段：普通攻击与主动技同样禁止，响应窗口不受影响。
+  const { eng } = fresh();
+  const bell = mint(eng, 0, '唤魂铃');
+  eng.st.placeToField(bell, 0);
+  eng.st.p[0].noPlayTurn = eng.st.turn;
+  eq('跳过出牌阶段：装备主动技不可用', canUseActive(eng.st, 0, bell).ok, false);
+  const before = eng.st.p[1].hp;
+  const atk = await eng.attack({ kind: 'hero', player: 1 });
+  eq('跳过出牌阶段：普通攻击被拒绝', atk, false);
+  eq('跳过出牌阶段：攻击不造成伤害', eng.st.p[1].hp, before);
+}
+{
+  // 无效无效可响应附带破坏的法术，但不能响应普通伤害牌。
+  const destroy: ChainLink = {
+    id: 1, caster: 1, card: null, name: '惊风刃', speed: 2,
+    negateTarget: null, effectKinds: ['destroy'], target: null, negated: false, payload: {},
+  };
+  const damage: ChainLink = { ...destroy, name: '轻雷落', effectKinds: [] };
+  const { eng } = fresh();
+  const [card] = give(eng, 1, '无效无效');
+  eq('无效无效：破坏牌可连锁', canPlayReactive(eng.st, 1, card, destroy as ChainLink), true);
+  eq('无效无效：普通伤害牌不可连锁', canPlayReactive(eng.st, 1, card, damage as ChainLink), false);
+}
+
+{
+  // 心灯：全局回合每半回合 +1，不能在对手回合提前结束；JSON 恢复后豁免仍在。
+  const { eng } = fresh();
+  const [card] = give(eng, 0, '同花顺');
+  heroSk(eng.st, 0).xindengCats = ['spell'];
+  heroSk(eng.st, 0).xindengRevertTurn = eng.st.turn + 2;
+  const before = banStatus({ st: eng.st, p: 0, card, req: { ok: false, why: '对方场上只有 0 张牌' } });
+  eq('心灯：自己回合禁制被豁免', before.blocked, false);
+  eng.st.turn += 1;
+  eng.st.active = 1;
+  const opponentTurn = banStatus({ st: eng.st, p: 0, card, req: { ok: false, why: '对方场上只有 0 张牌' } });
+  eq('心灯：对手回合仍持续', opponentTurn.blocked, false);
+  heroSk(eng.st, 0).xindengRevertTurn = eng.st.turn; // 旧存档的 +1 在对手回合的形态
+  const legacy = banStatus({ st: eng.st, p: 0, card, req: { ok: false, why: '对方场上只有 0 张牌' } });
+  eq('心灯：旧 +1 存档不在对手回合提前失效', legacy.blocked, false);
+  heroSk(eng.st, 0).xindengRevertTurn = eng.st.turn + 1;
+  const restored = loadState(saveState(eng.st));
+  const afterLoad = banStatus({ st: restored, p: 0, card, req: { ok: false, why: '对方场上只有 0 张牌' } });
+  eq('心灯：存档恢复后禁制豁免不丢失', afterLoad.blocked, false);
+  eq('心灯：恢复后英雄类别状态保留', heroSk(restored, 0).xindengCats.join(','), 'spell');
 }
 
 // ================================================================ 结果

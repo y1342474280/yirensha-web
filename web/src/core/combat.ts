@@ -98,8 +98,22 @@ export async function dealDamage(
    * 【命运预兆】"下次造成伤害时，翻开牌顶"—— 放在管线**之前**：
    * 法术牌是"伤害 +5"，事后加就是回溯修改已经发生的事。
    */
-  if (attacker != null && st.pendingReveal?.owner === attacker) {
-    st.pendingReveal = null;
+  let reveal: { owner: PlayerId; source: string } | undefined;
+  if (attacker != null) {
+    const idx = st.pendingReveals.findIndex((r) => r.owner === attacker);
+    if (idx >= 0) {
+      reveal = st.pendingReveals.splice(idx, 1)[0];
+    } else if (st.pendingReveal?.owner === attacker) {
+      // 兼容旧测试/旧状态直接设置 pendingReveal 的入口；一次性消费必须清掉。
+      reveal = st.pendingReveal;
+      st.pendingReveal = null;
+    }
+  }
+  if (reveal != null && attacker != null) {
+    // 新逻辑以队列为准；pendingReveal 仅保留给旧测试/界面读取。
+    if (st.pendingReveals.length > 0 || st.pendingReveal === reveal) {
+      st.pendingReveal = st.pendingReveals[0] ?? null;
+    }
     const top = st.p[attacker].deck[0];
     if (top != null) {
       const cat = st.category(top);
@@ -489,6 +503,7 @@ async function dealToHero(
     ps.hp -= x;
     // 统计：本回合受伤 / 造成伤害（痛觉残留·其人之道·狂潮 读它）
     ps.stats.dmgTaken += x;
+    st.turnDmgTaken[victim] += x;
     if (attacker != null) st.p[attacker].stats.dmgDealt += x;
     st.say(`${src}P${victim} 受到 ${x} 点${kindLabel(opts.kind)}伤害${absorbed ? `（护甲吸收 ${absorbed}）` : ''} → ${ps.hp} HP`);
     // 【莫邪】"对方生命降低时，恢复自己等量生命并增加等量上限"

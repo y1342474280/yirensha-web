@@ -49,7 +49,7 @@ interface PendingQ {
  * 未通过的拒绝并保持问题挂起 —— 正规 UI 不会触发；拦截的是作弊客户端
  * （比如 pick 对手手牌、response 不在选项里的牌）。
  */
-function validatorFor(kind: AskKind, ctx: unknown): (v: unknown) => boolean {
+export function validatorFor(kind: AskKind, ctx: unknown): (v: unknown) => boolean {
   const c = (ctx ?? {}) as Record<string, unknown>;
   const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
   switch (kind) {
@@ -64,30 +64,46 @@ function validatorFor(kind: AskKind, ctx: unknown): (v: unknown) => boolean {
       return (v) => v === null || (typeof v === 'number' && ids.has(v));
     }
     case 'target': {
-      const ts = arr<unknown>(c.targets).map((t) => JSON.stringify(t));
+      const ts = arr<Record<string, unknown>>(c.targets);
       const optional = c.optional === true;
+      const sameTarget = (a: unknown, b: Record<string, unknown>): boolean => {
+        if (typeof a !== 'object' || a == null) return false;
+        const t = a as Record<string, unknown>;
+        return t.kind === b.kind && t.player === b.player && t.card === b.card;
+      };
       return (v) =>
         (v === null && optional) ||
-        (typeof v === 'object' && v != null && ts.includes(JSON.stringify(v)));
+        (typeof v === 'object' && v != null && ts.some((t) => sameTarget(v, t)));
     }
     case 'pick': {
       const set = new Set(arr<CardId>(c.cards));
       const min = typeof c.min === 'number' ? c.min : 0;
       const max = typeof c.max === 'number' ? c.max : set.size;
       const optional = c.optional === true;
-      return (v) =>
-        (v === null && optional) ||
+      const zones = c.zones as { quota?: [number, number]; owners?: Record<string, PlayerId> } | undefined;
+      return (v) => {
+        if (v === null && optional) return true;
         /*
          * 取消的统一表示：客户端「取消」回的是空数组（与本地/热座一致）。
          * optional 的提问必须认它 —— 否则回答被判非法、问题挂在服务端，
          * 而客户端弹窗已关，双方互等就是「操作失败 + 卡死」。
          */
-        (optional && Array.isArray(v) && v.length === 0) ||
-        (Array.isArray(v) &&
-          v.length >= min &&
-          v.length <= max &&
-          new Set(v as CardId[]).size === v.length &&
-          (v as unknown[]).every((x) => typeof x === 'number' && set.has(x as CardId)));
+        if (optional && Array.isArray(v) && v.length === 0) return true;
+        if (
+          !Array.isArray(v) ||
+          v.length < min ||
+          v.length > max ||
+          new Set(v as CardId[]).size !== v.length ||
+          !(v as unknown[]).every((x) => typeof x === 'number' && set.has(x as CardId))
+        ) return false;
+        if (zones?.quota && zones.owners) {
+          for (const q of [0, 1] as PlayerId[]) {
+            const n = (v as CardId[]).filter((id) => zones.owners![String(id)] === q).length;
+            if (n !== zones.quota[q]) return false;
+          }
+        }
+        return true;
+      };
     }
     case 'scry': {
       // order + toBottom 必须恰好是 cards 的一个排列（不重不漏）
@@ -261,6 +277,11 @@ export class GameSession {
     return !this.dead && !this.busy && this.pending.size === 0;
   }
 
+  /** 当前挂起提问数量；只读诊断，供单机调度与故障测试使用。 */
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
   private fatal(e: unknown): void {
     this.dead = true;
     this.deadMsg = `服务器结算出错：${(e as Error)?.message ?? String(e)}`;
@@ -313,6 +334,12 @@ export class GameSession {
     this.conns[seat] = null;
     const opp = (seat === 0 ? 1 : 0) as PlayerId;
     this.send(opp, { type: 'opp', online: false, name: this.names[seat] });
+  }
+
+  /** 仅当座位仍绑定到 send 时解绑；重连后的旧连接关闭不得清掉新连接。 */
+  unbindSeatIfCurrent(seat: PlayerId, send: Send): void {
+    if (this.conns[seat] !== send) return;
+    this.unbindSeat(seat);
   }
 
   hasConn(seat: PlayerId): boolean {

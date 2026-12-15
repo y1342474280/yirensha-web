@@ -660,7 +660,8 @@ export async function ongoingTurnEnd(st: GameState, io: EngineIO): Promise<void>
 
   // 【芥子须弥】回合结束时可将一张手牌与除外区的一张牌替换
   const jzxm = findOnField(st, p, '芥子须弥');
-  if (jzxm != null && st.p[p].hand.length > 0 && st.p[p].banished.length > 0) {
+  const recoverableBanished = st.p[p].banished.filter((c) => !st.cards[c].permanentlyBanished);
+  if (jzxm != null && st.p[p].hand.length > 0 && recoverableBanished.length > 0) {
     const pickedHand = await io.askPick(p, {
       title: '【芥子须弥】可将一张手牌与除外区的牌替换（先选要送出去的手牌）',
       cards: [...st.p[p].hand],
@@ -673,13 +674,13 @@ export async function ongoingTurnEnd(st: GameState, io: EngineIO): Promise<void>
     if (h != null) {
       const pickedB = await io.askPick(p, {
         title: '【芥子须弥】选择除外区的一张牌加入手牌',
-        cards: [...st.p[p].banished],
-        labels: st.p[p].banished.map((c) => st.name(c)),
+        cards: recoverableBanished,
+        labels: recoverableBanished.map((c) => st.name(c)),
         min: 1,
         max: 1,
         optional: false,
       });
-      const b = pickedB[0] ?? st.p[p].banished[0];
+      const b = pickedB[0] ?? recoverableBanished[0];
       if (b != null) {
         st.toBanished(h);
         st.place(b, 'hand', p);

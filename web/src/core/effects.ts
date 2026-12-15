@@ -25,6 +25,46 @@ export interface EffArgs {
   link: ChainLink;
 }
 
+/** 主效果与共鸣“除外此卡视作发动”共用同一结算，避免两份规则漂移。 */
+export async function resolveJingpingchi(
+  st: GameState,
+  io: EngineIO,
+  p: PlayerId,
+  source: CardId | null,
+): Promise<void> {
+  const opp = other(p);
+  if (st.p[opp].hand.length === 0) {
+    st.say('【靖平敕】对方没有手牌可展示');
+    return;
+  }
+  const revealed = st.p[opp].hand[st.rng.range(st.p[opp].hand.length)];
+  const tier = st.effectiveTier(revealed);
+  const cat = st.category(revealed);
+  st.say(`【靖平敕】对方展示了【${st.name(revealed)}】（${tier} 阶）`);
+  const pool = st.p[p].hand.filter((c) => st.category(c) === cat && st.effectiveTier(c) === tier);
+  if (pool.length === 0) {
+    st.say('【靖平敕】没有阶数与类型都相同的手牌可舍弃');
+    return;
+  }
+  const picked = await io.askPick(p, {
+    title: '【靖平敕】舍弃一张阶数与类型都相同的牌',
+    cards: pool,
+    labels: pool.map((c) => st.name(c)),
+    min: 1,
+    max: 1,
+    optional: false,
+  });
+  const d = picked[0] ?? pool[0];
+  st.toGrave(d);
+  const dmg = 5 + tier * 2;
+  st.say(`【靖平敕】舍弃【${st.name(d)}】→ ${dmg} 点伤害`);
+  const target = await resolveDamageTarget(st, io, p, null, '【靖平敕】选择伤害目标', dmg);
+  await dealDamage(st, io, p, target, dmg, {
+    kind: 'spell',
+    source,
+  });
+}
+
 export type EffectFn = (a: EffArgs) => Promise<void>;
 
 // ---------------------------------------------------------------- 目标选择
@@ -51,15 +91,62 @@ export function damageTargets(st: GameState, caster: PlayerId): { targets: Targe
   return { targets, labels };
 }
 
-async function askDamageTarget(
+export async function askDamageTarget(
   st: GameState,
   io: EngineIO,
   caster: PlayerId,
   title: string,
+  damage?: number,
 ): Promise<Target> {
   const { targets, labels } = damageTargets(st, caster);
-  const picked = await io.askTarget(caster, { title, targets, labels, optional: false });
-  return picked ?? targets[0];
+  const picked = await io.askTarget(caster, { title, targets, labels, optional: false, damage });
+  return picked != null && targets.some((t) => sameDamageTarget(t, picked)) ? picked : targets[0];
+}
+
+function sameDamageTarget(a: Target, b: Target): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'hero' && b.kind === 'hero') return a.player === b.player;
+  return a.kind === 'equip' && b.kind === 'equip' && a.card === b.card;
+}
+
+/** 目标可能在连锁响应中离场；失效后必须重新选择，不能结算到墓地实例上。 */
+export async function resolveDamageTarget(
+  st: GameState,
+  io: EngineIO,
+  caster: PlayerId,
+  target: Target | null | undefined,
+  title: string,
+  damage?: number,
+): Promise<Target> {
+  const { targets } = damageTargets(st, caster);
+  if (target != null && targets.some((t) => sameDamageTarget(t, target))) return target;
+  return askDamageTarget(st, io, caster, title, damage);
+}
+
+function copiedEffectLink(source: ChainLink, name: string): ChainLink {
+  // 伤害牌重选目标；响应牌继承源连锁宣告时选定的反驳对象。
+  // payload 不整体复制，避免把万宝符形态、疾风三刀快照等串到另一张牌。
+  const responseNames = new Set([
+    '神风', '无效无效', '卸力', '奇异飓风', '武装解除', '秘血汞', '料敌先机', '迟徘徊',
+  ]);
+  return {
+    ...source,
+    name,
+    target: null,
+    negateTarget: responseNames.has(name) ? source.negateTarget : null,
+    payload: {
+      jushen: source.payload.jushen === true,
+      chainDepth: source.payload.chainDepth ?? 1,
+      copiedFrom: source.name,
+    },
+  };
+}
+
+async function linkedDamageTarget(st: GameState, io: EngineIO, link: ChainLink, damage?: number): Promise<Target> {
+  const target = await resolveDamageTarget(st, io, link.caster, link.target, `【${link.name}】选择伤害目标`, damage);
+  // 多段伤害共用目标；若下一段前目标离场，下一次调用会重新询问并覆盖。
+  link.target = target;
+  return target;
 }
 
 /** 找连锁里某个 id 的项 */
@@ -75,10 +162,11 @@ export const EFFECTS: Record<string, EffectFn> = {
 
   /** 对对方造成 6 伤害 */
   async 星陨({ st, io, link }) {
-    const t = link.target ?? (await askDamageTarget(st, io, link.caster, '【星陨】选择伤害目标'));
     // 【共鸣·星尘祈愿】伤害永久 +4 记在这张星陨实例的 counter 上
     const boost = link.card != null ? st.cards[link.card].counter : 0;
-    await dealDamage(st, io, link.caster, t, 6 + boost, { kind: 'spell', source: link.card });
+    const damage = 6 + boost;
+    const t = await linkedDamageTarget(st, io, link, damage);
+    await dealDamage(st, io, link.caster, t, damage, { kind: 'spell', source: link.card });
   },
 
   /** 压轴。破坏场上指定一张状态牌，恢复 4 生命 */
@@ -116,7 +204,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       return;
     }
     st.say(`【卸力】免疫了【${target.name}】的伤害`);
-    if (st.p[other(link.caster)].field.length > 0) {
+    if (st.p[other(link.caster)].field.some((c) => st.category(c) === 'equip')) {
       st.draw(link.caster, 1);
     }
   },
@@ -228,8 +316,22 @@ export const EFFECTS: Record<string, EffectFn> = {
     const self = link.card;
     for (const c of picked) {
       const fromHand = st.cards[c].zone === 'hand'; // 必须在 place 之前取
+      const from = {
+        zone: fromHand ? ('hand' as const) : ('field' as const),
+        owner: st.cards[c].zoneOwner,
+        // 状态牌被封印时保存完整持续时间，归还时刷新，而不是保留剩余回合。
+        fullDur:
+          st.category(c) === 'status'
+            ? Math.max(st.cards[c].fullDur ?? st.def(c).dur ?? 0, st.cards[c].dur)
+            : undefined,
+      };
       st.place(c, 'banished', st.cards[c].owner);
-      if (self != null) st.cards[self].linked.push(c);
+      if (self != null) {
+        const seal = st.cards[self];
+        seal.linked.push(c);
+        seal.linkedFrom ??= {};
+        seal.linkedFrom[c] = from;
+      }
       st.say(fromHand ? '【破魔封禁】将对方一张手牌除外' : `【破魔封禁】将【${st.name(c)}】除外`);
     }
   },
@@ -314,7 +416,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const depth = Number(link.payload.chainDepth ?? 1);
     const dmg = depth > 1 ? 8 : 5;
     if (depth > 1) st.say('【惊风刃】在连锁中，伤害 5 → 8');
-    const t = link.target ?? (await askDamageTarget(st, io, link.caster, '【惊风刃】选择伤害目标'));
+    const t = await linkedDamageTarget(st, io, link, dmg);
     await dealDamage(st, io, link.caster, t, dmg, { kind: 'spell', source: link.card });
   },
 
@@ -326,7 +428,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const opp = other(link.caster);
     const dmg = 2 + Math.floor(st.p[opp].hp * 0.3);
     st.say(`【损魂烧命】伤害 = 2 + ${st.p[opp].hp}×30% = ${dmg}`);
-    const t = link.target ?? (await askDamageTarget(st, io, link.caster, '【损魂烧命】选择伤害目标'));
+    const t = await linkedDamageTarget(st, io, link, dmg);
     await dealDamage(st, io, link.caster, t, dmg, {
       kind: 'spell',
       trample: true,
@@ -347,7 +449,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       return;
     }
     st.say(`【反复】重复【${name}】`);
-    await fn({ st, io, link: { ...link, name, negateTarget: null } });
+    await fn({ st, io, link: copiedEffectLink(link, name) });
   },
 
   /** 受到的伤害降低 50%（被动，见 recomputeAuras） */
@@ -385,15 +487,10 @@ export const EFFECTS: Record<string, EffectFn> = {
       return;
     }
     const takeN = Math.min(2, oppHand.length);
-    const theirs = await io.askPick(p, {
-      title: `【偷梁换柱】选择对手 ${takeN} 张手牌`,
-      cards: [...oppHand],
-      // 对手手牌保密（用户 2026-10-22）：盲选
-      labels: hiddenHandLabels(oppHand.length),
-      min: takeN,
-      max: takeN,
-      optional: false,
-    });
+    // R-22：对方两张随机选，不向施放者暴露候选，也不允许按位置挑选。
+    const randomized = [...oppHand];
+    st.rng.shuffle(randomized);
+    const theirs = randomized.slice(0, takeN);
     const mine = await io.askPick(p, {
       title: '【偷梁换柱】选择自己 1 张手牌交给对手',
       cards: [...myHand],
@@ -433,13 +530,14 @@ export const EFFECTS: Record<string, EffectFn> = {
       optional: false,
     });
     const c = picked[0] ?? pool[0];
+    // R-24：伤害阶数取被破坏的那张状态牌，而不是风卷残云自身。
+    const tier = st.effectiveTier(c);
     st.say(`【风卷残云】破坏了【${st.name(c)}】`);
     st.toGrave(c);
 
-    const tier = link.card != null ? st.effectiveTier(link.card) : 1;
     const dmg = 4 * tier;
     st.say(`【风卷残云】造成 ${dmg} 点伤害（4 × ${tier} 阶）`);
-    const t = link.target ?? (await askDamageTarget(st, io, link.caster, '【风卷残云】选择伤害目标'));
+    const t = await linkedDamageTarget(st, io, link, dmg);
     await dealDamage(st, io, link.caster, t, dmg, { kind: 'spell', source: link.card });
   },
 
@@ -492,7 +590,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     st.toGrave(c);
 
     const dmg = isEquip ? 10 : 7;
-    const t = link.target ?? (await askDamageTarget(st, io, p, '【卸甲强袭】选择伤害目标'));
+    const t = await linkedDamageTarget(st, io, link, dmg);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card, trample: isEquip });
   },
 
@@ -567,9 +665,14 @@ export const EFFECTS: Record<string, EffectFn> = {
       optional: false,
     });
     const n = picked.length;
-    for (const c of picked) st.place(c, 'deck', p);
-    st.rng.shuffle(st.p[p].deck);
-    st.say(`【燕筑垒】${n} 张装备返回牌组并洗牌`);
+    const shuffledOwners = new Set<PlayerId>();
+    for (const c of picked) {
+      const owner = st.cards[c].owner;
+      st.place(c, 'deck', owner);
+      shuffledOwners.add(owner);
+    }
+    for (const owner of shuffledOwners) st.rng.shuffle(st.p[owner].deck);
+    st.say(`【燕筑垒】${n} 张装备返回其拥有者牌组并洗牌`);
 
     st.draw(p, n);
     st.gainEnergy(p, n); // 获得语义：不截断、也不改 energyMax（允许超额，4/2 合法）
@@ -626,7 +729,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const bonus = st.p[link.caster].grave.filter((c) => EMBER_CARDS.has(st.name(c))).length;
     const dmg = 7 + bonus;
     st.say(`【烬火燎原】墓地余烬类牌 ${bonus} 张 → ${dmg} 伤害`);
-    await dealDamage(st, io, link.caster, { kind: 'hero', player: other(link.caster) }, dmg, {
+    await dealDamage(st, io, link.caster, await linkedDamageTarget(st, io, link, dmg), dmg, {
       kind: 'spell',
       source: link.card,
     });
@@ -638,7 +741,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 狐火({ st, io, link }) {
     const p = link.caster;
     st.gainEnergy(p, 1);
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, 2, { kind: 'spell', source: link.card });
     st.say(`【狐火】获得 1 点灵能 → ${st.p[p].energy}`);
   },
@@ -685,7 +788,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   /** 造成 8 伤害；连击（本回合已打出过别的牌）额外恢复 1 灵能 */
   async 轻雷落({ st, io, link }) {
     const p = link.caster;
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, 8, { kind: 'spell', source: link.card });
     if (st.playedThisTurn.length > 1) {
       st.restoreEnergy(p, 1); // 恢复（截断）
@@ -698,7 +801,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 浮光掠影({ st, io, link }) {
     const p = link.caster;
     st.draw(p, 1);
-    const t = link.target ?? (await askDamageTarget(st, io, p, '【浮光掠影】选择伤害目标'));
+    const t = await linkedDamageTarget(st, io, link, 5);
     await dealDamage(st, io, p, t, 5, { kind: 'spell', source: link.card });
     if (st.playedThisTurn.length > 1) {
       st.refillEnergy(p);
@@ -748,7 +851,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const card = link.card;
     if (card == null) return;
     const dmg = 3 + 2 * st.huliangStacks;
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: card });
     st.huliangStacks += 1;
     st.nextScryBonus += 1;
@@ -816,7 +919,8 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 分岔路口({ st, io, link }) {
     const p = link.caster;
     const r = await scry(st, io, p, 3, { label: '分岔路口' });
-    const pool = r.rest.length > 0 ? r.rest : r.viewed;
+    // 放牌底不等于失去候选资格；只取仍在牌堆中的本次占卜牌。
+    const pool = r.viewed.filter((c) => st.cards[c].zone === 'deck');
     if (pool.length === 0) {
       st.say('【分岔路口】牌堆不足，效果不成立');
       return;
@@ -866,7 +970,9 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 命运预兆({ st, io, link }) {
     const p = link.caster;
     await scry(st, io, p, 2, { label: '命运预兆' });
-    st.pendingReveal = { owner: p, source: '命运预兆' };
+    const reveal = { owner: p, source: '命运预兆' };
+    st.pendingReveals.push(reveal);
+    st.pendingReveal = reveal;
     st.say('【命运预兆】下次造成伤害时，将翻开牌顶并按类型获得额外效果');
   },
 
@@ -877,7 +983,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 龟甲奇占({ st, io, link }) {
     const p = link.caster;
     const r = await scry(st, io, p, 3, { label: '龟甲奇占', fromBottom: true });
-    const pool = r.rest.length > 0 ? r.rest : r.viewed;
+    const pool = r.viewed.filter((c) => st.cards[c].zone === 'deck');
     if (pool.length === 0) {
       st.say('【龟甲奇占】牌堆不足，效果不成立');
       return;
@@ -916,7 +1022,7 @@ export const EFFECTS: Record<string, EffectFn> = {
    */
   async 飞星传恨({ st, io, link }) {
     const p = link.caster;
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, 3, { kind: 'spell', source: link.card });
     if (st.scryCountThisTurn[p] > 0) {
       st.say('【飞星传恨】本回合占卜过，再次造成 3 伤害');
@@ -999,7 +1105,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 求神({ st, io, link }) {
     const p = link.caster;
     const r = await scry(st, io, p, 3, { label: '求神' });
-    const pool = r.rest.length > 0 ? r.rest : r.viewed;
+    const pool = r.viewed.filter((c) => st.cards[c].zone === 'deck');
     if (pool.length === 0) {
       st.say('【求神】牌堆不足，效果不成立');
       return;
@@ -1120,7 +1226,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const p = link.caster;
     const opp = other(p);
     for (let hit = 1; hit <= 3; hit++) {
-      await dealDamage(st, io, p, { kind: 'hero', player: opp }, 3, {
+      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 3), 3, {
         kind: 'spell',
         source: link.card ?? undefined,
       });
@@ -1148,7 +1254,7 @@ export const EFFECTS: Record<string, EffectFn> = {
 
     await dealDamage(st, io, p, { kind: 'hero', player: p }, 5, { kind: 'spell', source: link.card ?? undefined });
     const dmg = 4 + Math.floor(lostOf() * 0.3);
-    await dealDamage(st, io, p, { kind: 'hero', player: opp }, dmg, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, dmg), dmg, {
       kind: 'spell',
       source: link.card ?? undefined,
     });
@@ -1192,7 +1298,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const p = link.caster;
     const rolls = st.fortuneHighCount + st.fortuneLowCount;
     const dmg = 4 * rolls;
-    await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, dmg, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, dmg), dmg, {
       kind: 'spell',
       pierce: true,
       source: link.card ?? undefined,
@@ -1230,8 +1336,12 @@ export const EFFECTS: Record<string, EffectFn> = {
     const r = await rollFortune(st, io, link.caster, 5, { label: '兵粮寸断' });
     if (r.success && link.card != null) {
       const c = st.cards[link.card];
-      c.dur = Math.max(1, c.dur - 1);
+      c.dur -= 1;
       st.say(`【兵粮寸断】运势 ≥5：持续回合 -1 → ${c.dur}`);
+      if (c.dur <= 0 && c.zone === 'field') {
+        st.say('【兵粮寸断】持续回合归零，送入墓地');
+        st.toGrave(link.card, false, false, 'expire');
+      }
     }
   },
 
@@ -1246,8 +1356,12 @@ export const EFFECTS: Record<string, EffectFn> = {
     const r = await rollFortune(st, io, link.caster, 5, { label: '神净讨魔' });
     if (r.success && link.card != null) {
       const c = st.cards[link.card];
-      c.dur = Math.max(1, c.dur - 1);
+      c.dur -= 1;
       st.say(`【神净讨魔】运势 ≥5：持续回合 -1 → ${c.dur}`);
+      if (c.dur <= 0 && c.zone === 'field') {
+        st.say('【神净讨魔】持续回合归零，送入墓地');
+        st.toGrave(link.card, false, false, 'expire');
+      }
     }
   },
 
@@ -1329,7 +1443,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const six = st.sixCount[p];
     const dmg = 5 + six * 2;
     st.say(`【出千】本局掷出 6 点 ${six} 次 → ${dmg} 伤害`);
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
   },
 
@@ -1352,7 +1466,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       dmg += 2;
       st.say('【剔骨】聚神：伤害再 +2');
     }
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
   },
 
@@ -1364,14 +1478,14 @@ export const EFFECTS: Record<string, EffectFn> = {
     st.say('【馈赠】对方抽 1 张牌');
     const trample = st.playedThisTurn.length > 1;
     if (trample) st.say('【馈赠】连击：此伤害获得贯通');
-    const t = link.target ?? ({ kind: 'hero', player: opp } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, 8, { kind: 'spell', trample, source: link.card });
   },
 
   /** 破甲。造成 5 伤害，恢复等同**实际造成**伤害的生命 */
   async 饮民血({ st, io, link }) {
     const p = link.caster;
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     const res = await dealDamage(st, io, p, t, 5, {
       kind: 'spell',
       pierce: true,
@@ -1412,7 +1526,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     grantArmor(st, p, 6);
     const armor = st.p[p].armor;
     st.say(`【以守为攻】当前护甲 ${armor}，对对方造成 ${armor} 点伤害`);
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, armor, { kind: 'spell', source: link.card });
   },
 
@@ -1466,7 +1580,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       st.say('【折光逆剑】生命差不大于 0，伤害为 0');
       return;
     }
-    const t = link.target ?? ({ kind: 'hero', player: opp } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, diff, { kind: 'spell', source: link.card });
   },
 
@@ -1489,7 +1603,10 @@ export const EFFECTS: Record<string, EffectFn> = {
   /** 禁制：自己墓地 >5（requires.ts）。墓地/除外区任意两张返回牌组，洗牌并抽 1 */
   async 变废为宝({ st, io, link }) {
     const p = link.caster;
-    const pool = [...st.p[p].grave, ...st.p[p].banished];
+    const pool = [
+      ...st.p[p].grave,
+      ...st.p[p].banished.filter((c) => !st.cards[c].permanentlyBanished),
+    ];
     if (pool.length === 0) {
       st.say('【变废为宝】墓地与除外区都没有牌');
       return;
@@ -1524,7 +1641,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const times = 3 + extra;
     st.say(`【骤风纵云】墓地连击牌 ${combo} 张 → 额外重复 ${extra} 次，共 ${times} 次`);
     for (let i = 0; i < times; i++) {
-      await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, 4, {
+      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 4), 4, {
         kind: 'spell',
         source: link.card,
       });
@@ -1564,7 +1681,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       st.say(`【激流葬】连击：破坏自己 ${mine.length} 张牌，恢复 ${myTiers} 点生命`);
     }
     if (tiers > 0) {
-      const t = link.target ?? ({ kind: 'hero', player: opp } as Target);
+      const t = await linkedDamageTarget(st, io, link);
       await dealDamage(st, io, p, t, tiers, { kind: 'spell', source: link.card });
     }
   },
@@ -1590,7 +1707,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const atk = w != null ? st.cards[w].atk : st.p[p].baseAtk;
     const dmg = 3 + atk;
     st.say(`【乌从欲】3 + 攻击力 ${atk} → ${dmg} 点伤害`);
-    const t = link.target ?? ({ kind: 'hero', player: other(p) } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     const res = await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
     const drawN = Math.floor(res.dealt / 5);
     if (drawN > 0) {
@@ -1619,7 +1736,7 @@ export const EFFECTS: Record<string, EffectFn> = {
         source: link.card,
       });
     }
-    await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, 10, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 10), 10, {
       kind: 'spell',
       source: link.card,
     });
@@ -1744,7 +1861,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       }
     }
     if (dmg > 0) {
-      const t = link.target ?? ({ kind: 'hero', player: opp } as Target);
+      const t = await linkedDamageTarget(st, io, link);
       await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
     }
   },
@@ -1770,7 +1887,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       return;
     }
     st.say(`【藏影诡谲·浮云身】复制对手上回合最后一张法术【${rec.name}】`);
-    await fn({ st, io, link: { ...link, name: rec.name, negateTarget: null } });
+    await fn({ st, io, link: copiedEffectLink(link, rec.name) });
   },
 
   /** 将此牌当作对方装备的复制品装备到自己场上；武器额外 +1/+1 */
@@ -1851,17 +1968,19 @@ export const EFFECTS: Record<string, EffectFn> = {
 
   /**
    * 禁制：对方手牌 >2（requires.ts）。
-   * 从对手手牌中选 1 张破坏（聚神改为获得）；自己没有手牌的场合额外选一张。
-   * 之后对手剩余手牌洗回牌堆（"对手洗手牌"）。
+   * “对手洗手牌”按裁决 R-21：在对方手牌内部打乱顺序，随后暗置按位置选择；
+   * 不是把剩余手牌洗入牌库。选中的 1 张破坏（聚神改为获得）；
+   * 自己没有手牌的场合额外选一张。未选中的牌始终留在对方手牌。
    */
   async 妙手空空({ st, io, link }) {
     const p = link.caster;
     const opp = other(p);
-    const hand = [...st.p[opp].hand];
-    if (hand.length === 0) {
+    if (st.p[opp].hand.length === 0) {
       st.say('【妙手空空】对手没有手牌，效果不成立');
       return;
     }
+    st.rng.shuffle(st.p[opp].hand);
+    const hand = [...st.p[opp].hand];
     const n = Math.min(st.p[p].hand.length === 0 ? 2 : 1, hand.length);
     const picked = await io.askPick(p, {
       title: `【妙手空空】从对手手牌中选 ${n} 张`,
@@ -1882,12 +2001,7 @@ export const EFFECTS: Record<string, EffectFn> = {
         st.say('【妙手空空】破坏了对方 1 张手牌');
       }
     }
-    const rest = [...st.p[opp].hand];
-    if (rest.length > 0) {
-      for (const c of rest) st.place(c, 'deck', opp);
-      st.rng.shuffle(st.p[opp].deck);
-      st.say(`【妙手空空】对手剩余 ${rest.length} 张手牌洗回牌堆`);
-    }
+    st.say('【妙手空空】对手剩余手牌仅重新打乱顺序，仍留在手牌');
   },
 
   /** 引渡 1，然后将场上一张同类型牌返回拥有者牌组；没有同类型则弃自己一张牌 */
@@ -1940,14 +2054,14 @@ export const EFFECTS: Record<string, EffectFn> = {
     if (isYuanman(st, p)) {
       healPlayer(st, opp, 10);
       st.say('【枯荣乙木神光·圆满】对方恢复 10 点生命');
-      await dealDamage(st, io, p, { kind: 'hero', player: opp }, 15, {
+      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 15), 15, {
         kind: 'spell',
         source: link.card,
       });
       st.say('【枯荣乙木神光·圆满】对方受到 15 点伤害');
       return;
     }
-    await dealDamage(st, io, p, { kind: 'hero', player: opp }, 10, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 10), 10, {
       kind: 'spell',
       source: link.card,
     });
@@ -1966,7 +2080,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const lost = Math.max(0, st.p[opp].maxHp - st.p[opp].hp);
     const dmg = 2 + Math.floor(lost * ratio);
     st.say(`【焚心断念】对方已损失 ${lost} 生命 → ${dmg} 点伤害`);
-    const t = link.target ?? ({ kind: 'hero', player: opp } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
   },
 
@@ -1987,11 +2101,23 @@ export const EFFECTS: Record<string, EffectFn> = {
       });
       for (const c of picked.length > 0 ? picked : hand.slice(0, n)) st.toGrave(c);
     }
+    // 差值明确视为伤害/治疗：走统一管线，因此免疫、护甲、禁疗、
+    // 伤害/治疗修正、致命替代与相关触发都能正常响应。先快照双方生命，
+    // 避免先结算的一方改变后一次差额。
     const hp0 = st.p[0].hp;
     const hp1 = st.p[1].hp;
-    st.p[0].hp = Math.min(st.p[0].maxHp, hp1);
-    st.p[1].hp = Math.min(st.p[1].maxHp, hp0);
     st.say(`【乾坤逆转】双方生命互换：${hp0} ↔ ${hp1}`);
+    const source = { kind: 'spell' as const, source: link.card };
+    if (hp1 > hp0) {
+      await healPlayer(st, 0, hp1 - hp0, link.card ?? undefined);
+    } else if (hp0 > hp1) {
+      await dealDamage(st, io, p, { kind: 'hero', player: 0 }, hp0 - hp1, source);
+    }
+    if (hp0 > hp1) {
+      await healPlayer(st, 1, hp0 - hp1, link.card ?? undefined);
+    } else if (hp1 > hp0) {
+      await dealDamage(st, io, p, { kind: 'hero', player: 1 }, hp1 - hp0, source);
+    }
     if (isYuanman(st, p)) {
       const a = [...st.p[p].hand];
       const b = [...st.p[opp].hand];
@@ -2004,19 +2130,23 @@ export const EFFECTS: Record<string, EffectFn> = {
   /** 双方依次弃置任意数量手牌，每次 +1；放弃者受到 12 伤害 */
   async 穷兵黩武({ st, io, link }) {
     const p = link.caster;
-    const order: PlayerId[] = [p, other(p)];
+    // R-25：从回合玩家开始，而不是从施法者开始。
+    const order: PlayerId[] = [st.active, other(st.active)];
     let need = 1;
-    for (let round = 0; round < 4; round++) {
-      // 一整轮都没人弃牌 → 双方都选择结束，不再继续加码
+    // 没有四轮上限。每轮双方使用相同的 need；轮末仍有人成功弃牌就 +1。
+    // 若整轮无人弃牌（拒绝或手牌不足），结束，避免 0 手牌无限自动受伤。
+    for (;;) {
       let acted = false;
       for (const q of order) {
+        if (st.gameOver != null) continue;
         const hand = [...st.p[q].hand];
         if (hand.length < need) {
-          st.say(`【穷兵黩武】P${q} 手牌不足 ${need} 张 → 受到 12 伤害`);
+          for (const c of hand) st.toGrave(c);
           await dealDamage(st, io, p, { kind: 'hero', player: q }, 12, {
             kind: 'spell',
             source: link.card,
           });
+          st.say(`【穷兵黩武】P${q} 手牌不足 ${need} 张，弃到 0，不再询问，受到 12 伤害`);
           continue;
         }
         const idx = await io.askChoice(q, {
@@ -2025,11 +2155,11 @@ export const EFFECTS: Record<string, EffectFn> = {
           hints: [`手牌 ${hand.length} 张`, `当前需要 ${need} 张`],
         });
         if (idx !== 0) {
-          st.say(`【穷兵黩武】P${q} 选择不弃置 → 受到 12 伤害`);
           await dealDamage(st, io, p, { kind: 'hero', player: q }, 12, {
             kind: 'spell',
             source: link.card,
           });
+          st.say(`【穷兵黩武】P${q} 选择不弃置 → 受到 12 伤害`);
           continue;
         }
         const picked = await io.askPick(q, {
@@ -2040,7 +2170,8 @@ export const EFFECTS: Record<string, EffectFn> = {
           max: need,
           optional: false,
         });
-        for (const c of picked.length > 0 ? picked : hand.slice(0, need)) st.toGrave(c);
+        const take = picked.length === need ? picked : hand.slice(0, need);
+        for (const c of take) st.toGrave(c);
         acted = true;
       }
       if (!acted) break;
@@ -2056,38 +2187,42 @@ export const EFFECTS: Record<string, EffectFn> = {
     st.say(`【波动命运】对方牌堆与牌河各洗一次（牌河 ${st.p[opp].river.length} 张）`);
   },
 
-  /** 翻阅牌堆顶直到出现装备牌，加入手牌并本回合免费，然后洗牌 */
+  /** 从牌堆随机获得一张装备；R-27：随机获得。该牌本回合获得“瞬发”，随后洗牌。 */
   async 大海捞针({ st, link }) {
     const p = link.caster;
-    const deck = st.p[p].deck;
-    const idx = deck.findIndex((c) => st.category(c) === 'equip');
-    if (idx < 0) {
-      st.rng.shuffle(deck);
+    const candidates = st.p[p].deck.filter((c) => st.category(c) === 'equip');
+    if (candidates.length === 0) {
+      st.rng.shuffle(st.p[p].deck);
       st.say('【大海捞针】牌堆里没有装备牌，洗牌后结束');
       return;
     }
-    const c = deck.splice(idx, 1)[0];
+    st.rng.shuffle(candidates);
+    const c = candidates[0];
+    const deck = st.p[p].deck;
+    deck.splice(deck.indexOf(c), 1);
     st.place(c, 'hand', p);
-    st.cards[c].freeCastTurn = st.turn;
+    st.cards[c].instantUntilTurn = st.turn;
     st.rng.shuffle(st.p[p].deck);
-    st.say(`【大海捞针】翻到【${st.name(c)}】加入手牌（本回合不消耗灵能），洗牌`);
+    st.say(`【大海捞针】随机获得【${st.name(c)}】（本回合获得瞬发），洗牌`);
   },
 
-  /** 翻阅牌堆顶直到出现状态牌，加入手牌，其使用时持续回合 +1，然后洗牌 */
+  /** 从牌堆随机获得一张状态；R-27：随机获得。持续回合 +1 延迟到使用进场时。 */
   async 猴子捞月({ st, link }) {
     const p = link.caster;
-    const deck = st.p[p].deck;
-    const idx = deck.findIndex((c) => st.category(c) === 'status');
-    if (idx < 0) {
-      st.rng.shuffle(deck);
+    const candidates = st.p[p].deck.filter((c) => st.category(c) === 'status');
+    if (candidates.length === 0) {
+      st.rng.shuffle(st.p[p].deck);
       st.say('【猴子捞月】牌堆里没有状态牌，洗牌后结束');
       return;
     }
-    const c = deck.splice(idx, 1)[0];
+    st.rng.shuffle(candidates);
+    const c = candidates[0];
+    const deck = st.p[p].deck;
+    deck.splice(deck.indexOf(c), 1);
     st.place(c, 'hand', p);
-    st.cards[c].dur += 1;
+    st.cards[c].durBonusOnUse += 1;
     st.rng.shuffle(st.p[p].deck);
-    st.say(`【猴子捞月】翻到【${st.name(c)}】加入手牌（持续回合 +1），洗牌`);
+    st.say(`【猴子捞月】随机获得【${st.name(c)}】（使用时持续回合 +1），洗牌`);
   },
 
   /** 弃一张手牌并公开牌河，按序引渡一张同类型牌 */
@@ -2131,7 +2266,7 @@ export const EFFECTS: Record<string, EffectFn> = {
       }
     }
     st.say(`【万法归流】除外双方墓地 ${n} 张法术牌`);
-    await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, 8 + n, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 8 + n), 8 + n, {
       kind: 'spell',
       source: link.card,
     });
@@ -2312,7 +2447,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     }
     const dmg = 5 + 2 * spells;
     st.say(`【香俱沉】除外对方牌堆顶 2 张（法术 ${spells} 张）→ ${dmg} 点伤害`);
-    const t = link.target ?? ({ kind: 'hero', player: opp } as Target);
+    const t = await linkedDamageTarget(st, io, link);
     await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
   },
 
@@ -2425,7 +2560,12 @@ export const EFFECTS: Record<string, EffectFn> = {
     const p = link.caster;
     const opp = other(p);
     const cards = [...st.p[opp].field];
-    for (const c of cards) st.place(c, 'hand', st.cards[c].owner);
+    for (const c of cards) {
+      // 弹回手牌不是破坏，但关联封存、临时护甲等离场状态必须清理。
+      st.detach(c);
+      st.onLeave(c, 'hand');
+      st.place(c, 'hand', st.cards[c].owner);
+    }
     st.say(`【朔风霰雪】对方场上 ${cards.length} 张牌返回手中`);
     await dealDamage(st, io, p, { kind: 'hero', player: opp }, 3 + cards.length, {
       kind: 'spell',
@@ -2435,37 +2575,7 @@ export const EFFECTS: Record<string, EffectFn> = {
 
   /** 对方展示一张牌；自己舍弃同阶同类型一张，造成 5+阶数×2 的伤害 */
   async 靖平敕({ st, io, link }) {
-    const p = link.caster;
-    const opp = other(p);
-    if (st.p[opp].hand.length === 0) {
-      st.say('【靖平敕】对方没有手牌可展示');
-      return;
-    }
-    const revealed = st.p[opp].hand[st.rng.range(st.p[opp].hand.length)];
-    const tier = st.effectiveTier(revealed);
-    const cat = st.category(revealed);
-    st.say(`【靖平敕】对方展示了【${st.name(revealed)}】（${tier} 阶）`);
-    const pool = st.p[p].hand.filter((c) => st.category(c) === cat && st.effectiveTier(c) === tier);
-    if (pool.length === 0) {
-      st.say('【靖平敕】没有阶数与类型都相同的手牌可舍弃');
-      return;
-    }
-    const picked = await io.askPick(p, {
-      title: '【靖平敕】舍弃一张阶数与类型都相同的牌',
-      cards: pool,
-      labels: pool.map((c) => st.name(c)),
-      min: 1,
-      max: 1,
-      optional: false,
-    });
-    const d = picked[0] ?? pool[0];
-    st.toGrave(d);
-    const dmg = 5 + tier * 2;
-    st.say(`【靖平敕】舍弃【${st.name(d)}】→ ${dmg} 点伤害`);
-    await dealDamage(st, io, p, { kind: 'hero', player: opp }, dmg, {
-      kind: 'spell',
-      source: link.card,
-    });
+    await resolveJingpingchi(st, io, link.caster, link.card);
   },
 
   /** 献祭装备槽换永久强化（三选一：攻击 +4 / 生命上限 +10 / 两者） */
@@ -2490,17 +2600,18 @@ export const EFFECTS: Record<string, EffectFn> = {
       st.say('【碎刃通神】没有可献祭的装备槽');
       return;
     }
+    const both = ps.treasureSlots >= 2;
+    const options = both
+      ? ['攻击力 +4（献祭 1 槽）', '生命上限 +10（献祭 1 槽）', '两者（献祭 2 槽）']
+      : ['攻击力 +4（献祭 1 槽）', '生命上限 +10（献祭 1 槽）'];
     const idx = await io.askChoice(p, {
       title: '【碎刃通神】献祭装备槽，选择一项',
-      options: ['攻击力 +4（献祭 1 槽）', '生命上限 +10（献祭 1 槽）', '两者（献祭 2 槽）'],
-      hints: ['永久', '永久', ps.treasureSlots >= 2 ? '永久' : '槽位不足，无法选择'],
-      note: '装备槽以宝具槽计（武器/宝具分开计数，见待定规则）。',
+      options,
+      hints: options.map(() => '永久'),
+      note: both ? '装备槽以宝具槽计（武器/宝具分开计数，见待定规则）。' : '仅剩 1 个槽，不能选择“两者”。',
     });
-    if (idx === 2 && ps.treasureSlots < 2) {
-      st.say('【碎刃通神】宝具槽不足 2 个，改为只获得攻击 +4');
-      ps.treasureSlots -= 1;
-      ps.baseAtk += 4;
-      trimTreasures();
+    if (idx < 0 || idx > 1 && !both) {
+      st.say('【碎刃通神】非法选项，效果不成立（未献祭槽位）');
       return;
     }
     if (idx === 0) {
@@ -2522,47 +2633,10 @@ export const EFFECTS: Record<string, EffectFn> = {
     trimTreasures();
   },
 
-  /** 弃两张手牌，按第一张的阶数与第二张的类型翻出一张牌加入手牌 */
-  async 爵制({ st, io, link }) {
-    const p = link.caster;
-    const hand = [...st.p[p].hand];
-    if (hand.length < 2) {
-      st.say('【爵制】手牌不足 2 张，效果不成立');
-      return;
-    }
-    const picked = await io.askPick(p, {
-      title: '【爵制】弃置两张手牌（第一张决定阶数，第二张决定类型）',
-      cards: hand,
-      labels: hand.map((c) => `${st.name(c)}（${st.effectiveTier(c)} 阶）`),
-      min: 2,
-      max: 2,
-      optional: false,
-    });
-    const [a, b] = picked.length >= 2 ? picked : hand.slice(0, 2);
-    const tier = st.effectiveTier(a);
-    const cat = st.category(b);
-    st.toGrave(a);
-    st.toGrave(b);
-    const pool = st.p[p].deck.filter(
-      (c) => st.effectiveTier(c) === tier && st.category(c) === cat,
-    );
-    st.say(`【爵制】弃置【${st.name(a)}】【${st.name(b)}】→ 目标：${tier} 阶 ${cat}`);
-    if (pool.length === 0) {
-      st.say('【爵制】牌组里没有符合条件的牌');
-      return;
-    }
-    const pick2 = await io.askPick(p, {
-      title: '【爵制】选择一张加入手牌',
-      cards: pool,
-      labels: pool.map((c) => st.name(c)),
-      min: 1,
-      max: 1,
-      optional: false,
-    });
-    const c = pick2[0] ?? pool[0];
-    st.place(c, 'hand', p);
-    st.rng.shuffle(st.p[p].deck);
-    st.say(`【爵制】将【${st.name(c)}】加入手牌，洗牌`);
+  /** 启动式效果在 ACTIVES['爵制']；打出此状态本身不附带一次弃牌。 */
+  async 爵制({ st, link }) {
+    st.say(`【爵制】已在场：主要阶段可弃两张手牌，随机获得同阶数、同类型牌`);
+    void link;
   },
 
   /** 查看牌堆，选一张加入手牌并洗牌（自身使用不消耗灵能，见 COST_RULES） */
@@ -2641,11 +2715,9 @@ export const EFFECTS: Record<string, EffectFn> = {
     const p = link.caster;
     const deck = [...st.p[p].deck];
     for (const c of deck) st.toBanished(c);
-    // "5 回合后"按**自己的回合**计（2026-12-02 默认裁决）：回合数奇偶交替，
-    // 自己的回合每次 +2，所以第 5 个自己的回合开始 = st.turn + 10。
-    // （这张牌在自己回合的主阶段打出；若经时点在对方回合打出会有 ±1 偏差，可接受）
-    st.delayed.push({ kind: 'win', p, atTurn: st.turn + 10 });
-    st.say(`【我视我图·天下覆】除外自己牌堆 ${deck.length} 张，自己的第 5 个回合开始时获得游戏胜利`);
+    // 当前回合结束计第 1 次；之后再经过 4 个自己的回合结束，第 5 次立即获胜。
+    if (st.worldEndCount[p] < 0) st.worldEndCount[p] = 0;
+    st.say(`【我视我图·天下覆】除外自己牌堆 ${deck.length} 张；自己的回合结束计数 ${st.worldEndCount[p]}/5，第 5 次结束时获胜`);
   },
 
   /** 禁制：墓地三类各 ≥3。除外自己墓地所有牌，阶数之和等于生命则获胜 */
@@ -2668,7 +2740,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   async 炎龙纵({ st, io, link }) {
     const p = link.caster;
     if (st.playedThisTurn.length > 1) st.say('【炎龙纵】连击：此牌按「反制」速度结算');
-    await dealDamage(st, io, p, link.target ?? ({ kind: 'hero', player: other(p) } as Target), 12, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link), 12, {
       kind: 'spell',
       pierce: true,
       source: link.card,
@@ -2748,7 +2820,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     );
     if (pool.length === 0) {
       st.say('【邀战】对方没有可打出的伤害牌 → 受到 8 点伤害');
-      await dealDamage(st, io, p, { kind: 'hero', player: opp }, 8, {
+      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 8), 8, {
         kind: 'spell',
         source: link.card ?? undefined,
       });
@@ -2765,7 +2837,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const c = picked[0];
     if (c == null) {
       st.say('【邀战】对方拒绝打出 → 受到 8 点伤害');
-      await dealDamage(st, io, p, { kind: 'hero', player: opp }, 8, {
+      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 8), 8, {
         kind: 'spell',
         source: link.card ?? undefined,
       });
@@ -2867,10 +2939,22 @@ export const EFFECTS: Record<string, EffectFn> = {
     const c = st.cards[mark];
     const arr = c.zone === 'chain' ? null : st.zoneArr(c.zoneOwner, c.zone);
     const i = arr != null ? arr.indexOf(mark) : -1;
-    const take = arr != null && i >= 0 ? [arr[i - 1], arr[i], arr[i + 1]].filter((x) => x != null) : [mark];
+    const ordered = c.zone === 'deck' || c.zone === 'hand' || c.zone === 'grave' || c.zone === 'river';
+    let take: (CardId | undefined)[];
+    if (arr != null && i >= 0 && ordered) {
+      take = [arr[i - 1], arr[i], arr[i + 1]].filter((x) => x != null);
+    } else if (arr != null && i >= 0) {
+      // R-45：field/banished 等无序区没有“上下张”，随机取至多两张其他牌。
+      const others = arr.filter((x) => x !== mark);
+      st.rng.shuffle(others);
+      take = [mark, ...others.slice(0, 2)];
+    } else {
+      take = [mark];
+    }
     for (const x of take) {
-      st.place(x!, 'hand', p);
-      st.cards[x!].freeCastTurn = st.turn;
+      if (x == null) continue;
+      st.place(x, 'hand', p);
+      st.cards[x].freeCastTurn = st.turn;
     }
     st.say(`【没有你的未来】「未来的你」与其相邻 ${take.length} 张加入手牌，本回合使用不消耗灵能`);
   },
@@ -2897,7 +2981,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const combo = st.playedThisTurn.filter((n) => n !== '离烬不息·朝天阙').length > 0;
     if (combo && hand.length > 0) {
       st.say(`【朝天阙】连击：对对方造成 ${hand.length}×2 点伤害`);
-      await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, hand.length * 2, {
+      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, hand.length * 2), hand.length * 2, {
         kind: 'spell',
         source: link.card ?? undefined,
       });
@@ -2924,28 +3008,28 @@ export const EFFECTS: Record<string, EffectFn> = {
   /**
    * 【罗刹念】（运行时卡，抽到时释放，结算入口见 flushPoints）。
    * 三选一：已选过的不可再选；全选过后再触发 = 三种全部执行。
-   * 已选记录在**持有者**的 luochaChosen 位掩码上（跨多张罗刹念共享）。
+   * 已选记录在**对局级** luochaChosen 位掩码上：三张罗刹念、双方受害者共享。
    */
   async 罗刹念({ st, io, link }) {
     const p = link.caster;
     const ps = st.p[p];
     const ALL = 0b111;
-    const allDone = (ps.luochaChosen & ALL) === ALL;
+    const allDone = (st.luochaChosen & ALL) === ALL;
     const options: string[] = [];
     const bits: number[] = [];
     if (allDone) {
       options.push('触发全部三种效果');
       bits.push(ALL);
     } else {
-      if (!(ps.luochaChosen & 1)) {
+      if (!(st.luochaChosen & 1)) {
         options.push('1. 减少一半生命和生命上限');
         bits.push(1);
       }
-      if (!(ps.luochaChosen & 2)) {
+      if (!(st.luochaChosen & 2)) {
         options.push('2. 减少一半手牌和手牌上限');
         bits.push(2);
       }
-      if (!(ps.luochaChosen & 4)) {
+      if (!(st.luochaChosen & 4)) {
         options.push('3. 减少一半牌堆');
         bits.push(4);
       }
@@ -2955,28 +3039,38 @@ export const EFFECTS: Record<string, EffectFn> = {
       options,
     });
     const chosen = bits[Math.max(0, Math.min(bits.length - 1, idx))];
-    ps.luochaChosen |= chosen;
+    st.luochaChosen |= chosen;
     const exec = (bit: number): void => {
       if (bit === 1) {
-        ps.maxHp = Math.ceil(ps.maxHp / 2);
-        ps.hp = Math.min(ps.hp, Math.ceil(ps.hp / 2));
-        st.say(`【罗刹念】生命与生命上限减半 → ${ps.hp}/${ps.maxHp}`);
+        // 细则：上限向下减半，当前生命同步降低“上限减少的数值”；不是伤害。
+        const loss = ps.maxHp - Math.floor(ps.maxHp / 2);
+        ps.maxHp = Math.floor(ps.maxHp / 2);
+        ps.hp -= loss;
+        st.say(`【罗刹念】生命上限降低 ${loss}，当前生命同步降低 → ${Math.max(0, ps.hp)}/${ps.maxHp}`);
+        if (ps.hp <= 0) {
+          ps.hp = 0;
+          st.gameOver = other(p);
+          st.say(`【罗刹念】P${p} 生命归零`);
+        }
       } else if (bit === 2) {
-        ps.handLimit = Math.max(1, Math.floor(ps.handLimit / 2));
-        while (st.p[p].hand.length > ps.handLimit) {
-          const c = st.p[p].hand[st.p[p].hand.length - 1];
+        const before = ps.hand.length;
+        const halfDiscard = Math.floor(before / 2);
+        ps.handLimit = Math.floor(ps.handLimit / 2);
+        const discardN = Math.max(halfDiscard, before - ps.handLimit);
+        // 先执行“减少一半手牌”，再执行“减少一半手牌上限”后的溢出弃置。
+        // 按手牌顺序从右侧弃去；这是效果弃置，不触发弃牌余烬。
+        for (let i = 0; i < discardN; i++) {
+          const c = ps.hand[ps.hand.length - 1];
+          if (c == null) break;
           st.toGrave(c);
         }
-        st.say(`【罗刹念】手牌与手牌上限减半 → 上限 ${ps.handLimit}`);
+        st.say(`【罗刹念】弃置 ${discardN} 张手牌（原有 ${before} 张），手牌上限减半至 ${ps.handLimit}`);
       } else {
         const deck = st.p[p].deck;
         const kill = Math.floor(deck.length / 2);
-        for (let i = 0; i < kill; i++) {
-          // rng.next() 是 53 位整数不是 [0,1) 浮点 —— 取下标用 range()
-          const c = deck.splice(st.rng.range(deck.length), 1)[0];
-          st.place(c, 'banished', p);
-        }
-        st.say(`【罗刹念】牌堆减半：${kill} 张被除外`);
+        const removed = deck.splice(Math.max(0, deck.length - kill), kill);
+        for (const c of removed) st.place(c, 'banished', p);
+        st.say(`【罗刹念】从牌堆底部移除 ${kill} 张并除外`);
       }
     };
     if (chosen === ALL && allDone) {
@@ -3059,10 +3153,12 @@ export const EFFECTS: Record<string, EffectFn> = {
       st.say('【斗转星移】没有可转化的治疗（伤害方向走免疫窗口）');
       return;
     }
-    // 治疗在时点开启前已落地（healPlayer 先加血后发事件）—— 转化 = 扣回 + 打伤害
+    const value = link.payload.jushen === true ? amount * 2 : amount;
+    // 治疗在时点开启前已落地（healPlayer 先加血后发事件）—— 转化 = 扣回 + 打伤害。
+    // 聚神翻倍的是转换后的伤害，不是先扣两倍生命。
     st.p[healedWho].hp -= amount;
-    st.say(`【斗转星移】将 P${healedWho} 刚才的 ${amount} 点治疗转化为伤害`);
-    await dealDamage(st, io, p, { kind: 'hero', player: healedWho }, amount, {
+    st.say(`【斗转星移】将 P${healedWho} 刚才的 ${amount} 点治疗转化为 ${value} 点伤害`);
+    await dealDamage(st, io, p, { kind: 'hero', player: healedWho }, value, {
       kind: 'spell',
       source: link.card ?? undefined,
     });
@@ -3188,17 +3284,14 @@ export const EFFECTS: Record<string, EffectFn> = {
     const pool = st.p[p].grave.filter(
       (c) => st.category(c) !== 'spell' && st.def(c).text.includes('易伤'),
     );
-    if (pool.length === 0) {
-      st.say('【鹤冲天】墓地里没有含「易伤」的非法术牌，效果不成立');
-      return;
-    }
+    // 移入数量为 0 只减少额外伤害，不取消“当前回合数”的基础伤害。
     for (const c of pool) {
       st.placeToField(c, p);
       st.say(`【鹤冲天】墓地的【${st.name(c)}】移到场上`);
     }
     const dmg = st.turn + pool.length;
     st.say(`【鹤冲天】回合数 ${st.turn} + 移入 ${pool.length} → 对对方造成 ${dmg} 点伤害`);
-    await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, dmg, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, dmg), dmg, {
       kind: 'spell',
       source: link.card ?? undefined,
     });
@@ -3344,7 +3437,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const half = Math.floor(st.p[opp].stats.dmgTakenLast / 2);
     const dmg = 3 + half;
     st.say(`【痛觉残留】对方上回合受伤 ${st.p[opp].stats.dmgTakenLast} → 3+${half}=${dmg} 伤害`);
-    await dealDamage(st, io, p, link.target ?? ({ kind: 'hero', player: opp } as Target), dmg, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link), dmg, {
       kind: 'spell',
       source: link.card,
     });
@@ -3361,7 +3454,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const p = link.caster;
     const pierce = st.p[p].hp <= 10;
     if (pierce) st.say('【潇湘八剑】生命 ≤10：此伤害获得破甲');
-    await dealDamage(st, io, p, link.target ?? ({ kind: 'hero', player: other(p) } as Target), 8, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link), 8, {
       kind: 'spell',
       pierce,
       trample: true,
@@ -3372,13 +3465,13 @@ export const EFFECTS: Record<string, EffectFn> = {
   /** 对方回合结束时，对对方造成「本回合自己受到的伤害」 */
   async 其人之道({ st, io, link }) {
     const p = link.caster;
-    const dmg = st.p[p].stats.dmgTaken;
+    const dmg = st.turnDmgTaken[p] ?? 0;
     st.say(`【其人之道】本回合自己受到 ${dmg} 点伤害 → 反射给对方`);
     if (dmg <= 0) {
       st.say('【其人之道】本回合没有受到伤害，伤害为 0');
       return;
     }
-    await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, dmg, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, dmg), dmg, {
       kind: 'spell',
       source: link.card,
     });
@@ -3433,48 +3526,72 @@ export const EFFECTS: Record<string, EffectFn> = {
     st.say(`【急急如律】引渡 ${got.length} 张，回合结束时返回牌河`);
   },
 
-  /** 瞬发。自己和对手**各**一张除外（聚神对手侧多一张）；回合结束混洗随机返回双方手牌 */
+  /** 自己和对手各选牌除外（可涉及场上/手牌）；回合结束按各方被选数量混洗归还。 */
   async 袖里乾坤({ st, io, link }) {
     const p = link.caster;
-    const opp = other(p);
     const jushen = link.payload.jushen === true;
-    // "选定自己和对手各一张" —— 两边各选各的，不能混着全选自己的（2026-12-02 修复）
+    const wanted = jushen ? 2 : 1;
+    const pool = (q: PlayerId): CardId[] => [...st.p[q].field, ...st.p[q].hand];
+    const pools: Record<PlayerId, CardId[]> = { 0: pool(0), 1: pool(1) };
+    const quota: [number, number] = [
+      Math.min(wanted, pools[0].length),
+      Math.min(wanted, pools[1].length),
+    ];
+    const cards = [...pools[0], ...pools[1]];
+    const labels = cards.map((c) => {
+      const owner = st.cards[c].zoneOwner;
+      const prefix = owner === p ? '我方' : '对方';
+      const hidden = st.cards[c].zone === 'hand' && owner !== p;
+      return `${prefix} · ${hidden ? HIDDEN_HAND_LABEL : st.name(c)}`;
+    });
+    const picked = await io.askPick(p, {
+      title: `【袖里乾坤】为双方各选 ${wanted} 张牌除外（聚神：双方各 2 张）`,
+      cards,
+      labels,
+      min: quota[0] + quota[1],
+      max: quota[0] + quota[1],
+      optional: false,
+      zones: {
+        field: cards.filter((c) => st.cards[c].zone === 'field'),
+        hand: cards.filter((c) => st.cards[c].zone === 'hand'),
+        quota,
+        owners: Object.fromEntries(cards.map((c) => [c, st.cards[c].zoneOwner])),
+      },
+    });
+    const chosen = new Set(picked);
     const take: CardId[] = [];
-    const mine = [...st.p[p].hand];
-    if (mine.length > 0) {
-      const picked = await io.askPick(p, {
-        title: '【袖里乾坤】选择自己的一张手牌除外',
-        cards: mine,
-        labels: mine.map((c) => st.name(c)),
-        min: 1,
-        max: 1,
-        optional: false,
-      });
-      take.push(picked[0] ?? mine[0]);
-    }
-    const theirs = [...st.p[opp].hand];
-    const oppN = Math.min(theirs.length, jushen ? 2 : 1);
-    if (oppN > 0) {
-      const picked = await io.askPick(p, {
-        title: `【袖里乾坤】选择对方 ${oppN} 张手牌除外`,
-        cards: theirs,
-        // 对手手牌保密（用户 2026-10-22）：盲选
-        labels: theirs.map(() => HIDDEN_HAND_LABEL),
-        min: oppN,
-        max: oppN,
-        optional: false,
-      });
-      const got = picked.length > 0 ? picked : theirs.slice(0, oppN);
-      take.push(...got);
+    for (const q of [0, 1] as PlayerId[]) {
+      const eligible = new Set(pools[q]);
+      const own = [...chosen].filter((c) => eligible.has(c)).slice(0, quota[q]);
+      // 非法/缺失答案的兜底：从该方剩余合法牌中补足固定配额。
+      for (const c of pools[q]) {
+        if (own.length >= quota[q]) break;
+        if (!own.includes(c)) own.push(c);
+      }
+      take.push(...own);
     }
     if (take.length === 0) {
-      st.say('【袖里乾坤】双方都没有手牌，效果不成立');
+      st.say('【袖里乾坤】双方都没有可除外的牌，效果不成立');
       return;
     }
-    for (const c of take) st.toBanished(c);
-    // "回合结束" → 本回合的 endTurn 结算（2026-12-02 相位修正）
-    st.delayed.push({ kind: 'shuffleHand', cards: take, atTurn: st.turn });
-    st.say(`【袖里乾坤】除外 ${take.length} 张，回合结束混洗随机返回双方手中`);
+    const banished: CardId[] = [];
+    const actualCounts: [number, number] = [0, 0];
+    for (const c of take) {
+      const before = st.cards[c].zone;
+      const selectedSide = st.cards[c].zoneOwner;
+      st.toBanished(c);
+      if (st.cards[c].zone === 'banished' && before !== 'banished') {
+        banished.push(c);
+        actualCounts[selectedSide] += 1;
+      }
+    }
+    if (banished.length === 0) {
+      st.say('【袖里乾坤】所选牌均未被除外');
+      return;
+    }
+    // 只记录实际除外成功的数量；回合结束洗乱后按该数量随机分配给双方。
+    st.delayed.push({ kind: 'shuffleHand', cards: banished, atTurn: st.turn, counts: actualCounts });
+    st.say(`【袖里乾坤】除外 ${banished.length} 张（P0 ${actualCounts[0]} / P1 ${actualCounts[1]}），回合结束混洗后按等量返回双方手牌`);
   },
 
   /** 将一张手牌置入牌河（不超上限），抽 2；本回合无法引渡（见 fortune.ferry） */
@@ -3510,7 +3627,7 @@ export const EFFECTS: Record<string, EffectFn> = {
     const inChain = st.chain.length > 1;
     const dmg = inChain ? 7 : 4;
     st.say(`【拨素弦】${inChain ? '连锁中：7 点破甲伤害' : '4 点伤害'}`);
-    await dealDamage(st, io, p, link.target ?? ({ kind: 'hero', player: other(p) } as Target), dmg, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link), dmg, {
       kind: 'spell',
       pierce: inChain,
       source: link.card,
@@ -3520,57 +3637,44 @@ export const EFFECTS: Record<string, EffectFn> = {
   /** 回顾发动前三张牌，依次造成「其阶数+1」的伤害；三张阶数全同则恢复等阶数灵能 */
   async 疾风三刀({ st, io, link }) {
     const p = link.caster;
-    // 排除自身（playCard 已把本牌名压进记录）
-    const prev = st.playedThisTurn.slice(0, -1).slice(-3);
+    const prev = Array.isArray(link.payload.recentBefore)
+      ? link.payload.recentBefore as { name: string; tier: number; caster: PlayerId }[]
+      : [];
     if (prev.length === 0) {
-      st.say('【疾风三刀】本回合此前没有打出过牌，只结算自身');
+      st.say('【疾风三刀】发动前没有打出过牌，效果不成立');
       return;
     }
-    let tiers: number[] = [];
-    for (const n of prev) {
-      // playedThisTurn 记的是卡名，回到墓地/场上/手牌找同名实例读等阶
-      const c =
-        st.p[p].grave.find((x) => st.name(x) === n) ??
-        st.p[p].field.find((x) => st.name(x) === n) ??
-        st.p[p].hand.find((x) => st.name(x) === n) ??
-        null;
-      const tier = c != null ? st.effectiveTier(c) : 1;
+    const tiers: number[] = [];
+    for (const r of prev) {
+      const tier = r.tier;
       tiers.push(tier);
-      st.say(`【疾风三刀】回顾【${n}】→ ${tier + 1} 点伤害`);
+      st.say(`【疾风三刀】回顾 P${r.caster} 的【${r.name}】→ ${tier + 1} 点伤害`);
       await dealDamage(
         st,
         io,
         p,
-        link.target ?? ({ kind: 'hero', player: other(p) } as Target),
+        await linkedDamageTarget(st, io, link, tier + 1),
         tier + 1,
         { kind: 'spell', source: link.card },
       );
     }
-    tiers = tiers.filter((t) => t > 0);
-    if (tiers.length >= 2 && tiers.every((t) => t === tiers[0])) {
-      // 卡面「自己再恢复等同阶数的灵能」→ 恢复语义，截断到上限（2026-12-02 裁决 4）
+    if (tiers.length > 0 && tiers.every((t) => t === tiers[0])) {
+      // 保留既有“实际回顾的牌全部同阶”口径；是否必须凑满三张待设计裁决。
       st.restoreEnergy(p, tiers[0]);
-      st.say(`【疾风三刀】三张阶数全为 ${tiers[0]} → 恢复 ${tiers[0]} 点灵能`);
+      st.say(`【疾风三刀】回顾的 ${tiers.length} 张牌阶数全为 ${tiers[0]} → 恢复 ${tiers[0]} 点灵能`);
     }
   },
 
-  /** 翻阅牌堆，将一张牌除外并洗牌（余烬另计，见注释） */
-  async 朝社参({ st, io, link }) {
+  /** R-27：随机除外牌堆一张，然后洗牌；选中的牌仍供余烬“加入手牌”使用。 */
+  async 朝社参({ st, link }) {
     const p = link.caster;
     const pool = [...st.p[p].deck];
     if (pool.length === 0) {
       st.say('【朝社参】牌堆为空，效果不成立');
       return;
     }
-    const picked = await io.askPick(p, {
-      title: '【朝社参】翻阅牌堆，选择一张除外',
-      cards: pool,
-      labels: pool.map((c) => st.name(c)),
-      min: 1,
-      max: 1,
-      optional: false,
-    });
-    const c = picked[0] ?? pool[0];
+    st.rng.shuffle(pool);
+    const c = pool[0];
     st.toBanished(c);
     // 记下选定的牌：余烬"非因破坏送墓时，那张选定的牌加入手牌"读它
     // （2026-12-02 补齐，之前余烬后半句是空话）
@@ -3629,19 +3733,12 @@ export const EFFECTS: Record<string, EffectFn> = {
     const zoneCN = (z: string) =>
       z === 'hand' ? '手牌区' : z === 'banished' ? '除外区' : '装备/状态区';
 
-    /** 这张牌能不能落到目标区域（zone + 槽位） */
-    const canLand = (c: CardId, zone: typeof st.cards[number]['zone']): boolean => {
-      if (zone === 'hand' || zone === 'banished') return true;
-      if (zone !== 'field') return false;
-      const sub = st.sub(c);
-      if (sub === '武器') return true; // 落场时若槽位被占，placeToField 会替换（自己已先摘下）
-      if (sub === '宝具') return st.treasuresOf(p).length < st.p[p].treasureSlots;
-      // 状态牌落场
-      return true;
-    };
-
     for (let i = 0; i < times; i++) {
-      const pool = [...st.p[p].field, ...st.p[p].hand, ...st.p[p].banished];
+      const pool = [
+        ...st.p[p].field,
+        ...st.p[p].hand,
+        ...st.p[p].banished.filter((c) => !st.cards[c].permanentlyBanished),
+      ];
       if (pool.length < 2) {
         st.say('【调杼柚】可调换的牌不足 2 张');
         return;
@@ -3658,11 +3755,34 @@ export const EFFECTS: Record<string, EffectFn> = {
       if (a === b) continue;
       const za = st.cards[a].zone;
       const zb = st.cards[b].zone;
-      if (!canLand(a, zb) || !canLand(b, za)) {
+      // R-49：只有装备/状态能进自己的场上；法术不能借调换绕过类型限制。
+      const typeCanEnter = (c: CardId, zone: string): boolean =>
+        zone !== 'field' || st.category(c) !== 'spell';
+      if (!typeCanEnter(a, zb) || !typeCanEnter(b, za)) {
         st.say(`【调杼柚】【${st.name(a)}】与【${st.name(b)}】的位置不合法，本次不调换`);
         continue;
       }
-      // 先摘下两张（不触发离场），再各自落到对方原来的区域
+      // 两张都先视为离开场上，再检查交换后的宝具槽；否则满槽时会把刚换下的牌误算成占位。
+      const remainingTreasures = st
+        .p[p]
+        .field.filter((c) => c !== a && c !== b && st.sub(c) === '宝具').length;
+      const enteringTreasures = [a, b].filter(
+        (c, i) => st.sub(c) === '宝具' && (i === 0 ? zb : za) === 'field',
+      ).length;
+      const extraSlots =
+        (st.fieldHas(p, '督山点灵令') ? 1 : 0) - (st.fieldHas(p, '愚赶山') ? 1 : 0);
+      const wuxian = st.fieldHas(p, '无限武装');
+      if (!wuxian && remainingTreasures + enteringTreasures > st.p[p].treasureSlots + extraSlots) {
+        st.say('【调杼柚】交换后宝具槽不足，本次不调换');
+        continue;
+      }
+      // 区域互换不是破坏，但离开场上仍要收回临时护甲、撤销持续修正等。
+      for (const [c, to] of [[a, zb], [b, za]] as const) {
+        if (st.cards[c].zone === 'field' && to !== 'field') {
+          st.detach(c);
+          st.onLeave(c, 'hand');
+        }
+      }
       st.detach(a);
       st.detach(b);
       const land = (c: CardId, zone: typeof za) => {
@@ -3831,7 +3951,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   /** 速攻：造成 8 伤害；不是通过使用送墓 → 对方手牌数×2 伤害（排队见 state / rules.flushPoints） */
   async 烬彩鎏金({ st, io, link }) {
     const p = link.caster;
-    await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, 8, {
+    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 8), 8, {
       kind: 'spell',
       source: link.card ?? undefined,
     });
@@ -3858,8 +3978,8 @@ export const EFFECTS: Record<string, EffectFn> = {
       cards: pool,
       // 混合池：场上的牌可见，手牌的保密（用户 2026-10-22）
       labels: pool.map((c) => (st.cards[c].zone === 'hand' ? HIDDEN_HAND_LABEL : st.name(c))),
-      min: 1,
-      max: 2,
+      min: Math.min(2, pool.length),
+      max: Math.min(2, pool.length),
       optional: false,
     });
     for (const c of picked.slice(0, 2)) {
@@ -4020,6 +4140,8 @@ export interface ActiveDef {
   label: string;
   /** own = 只能在自己回合发动；any = 对方回合也能（卡面写"对方主要阶段也能发动"） */
   when: 'own' | 'any';
+  /** 卡面没有“一回合一次”的启动式可在同一主要阶段反复发动（如爵制）。 */
+  repeatable?: boolean;
   cost?: { hp?: number; energy?: number };
   usable?: (st: GameState, p: PlayerId, card: CardId) => { ok: boolean; why: string };
   run: (a: ActiveCtx) => Promise<void>;
@@ -4108,9 +4230,60 @@ export const ACTIVES: Record<string, ActiveDef> = {
     },
   },
 
+  /** 【爵制】状态持续期间，自己的主要阶段每回合一次；R-27 随机获得。 */
+  爵制: {
+    label: '弃两张手牌，按第一张阶数、第二张类型随机获得同阶同类型牌',
+    when: 'own',
+    repeatable: false,
+    usable: (st, p) =>
+      st.p[p].hand.length >= 2 ? OK_ACTIVE : { ok: false, why: '手牌不足 2 张' },
+    async run({ st, io, p }) {
+      const firstPool = [...st.p[p].hand];
+      const first = await io.askPick(p, {
+        title: '【爵制】选择第一张弃牌（决定阶数）',
+        cards: firstPool,
+        labels: firstPool.map((c) => `${st.name(c)}（${st.effectiveTier(c)} 阶）`),
+        min: 1,
+        max: 1,
+        optional: false,
+      });
+      const a = first[0] ?? firstPool[0];
+      const secondPool = st.p[p].hand.filter((c) => c !== a);
+      if (secondPool.length === 0) return;
+      const second = await io.askPick(p, {
+        title: '【爵制】选择第二张弃牌（决定类型）',
+        cards: secondPool,
+        labels: secondPool.map((c) => `${st.name(c)}（${st.category(c)}）`),
+        min: 1,
+        max: 1,
+        optional: false,
+      });
+      const b = second[0] ?? secondPool[0];
+      const tier = st.effectiveTier(a);
+      const cat = st.category(b);
+      st.toGrave(a);
+      st.toGrave(b);
+      const candidates = st.p[p].deck.filter(
+        (c) => st.effectiveTier(c) === tier && st.category(c) === cat,
+      );
+      st.say(`【爵制】弃置【${st.name(a)}】【${st.name(b)}】→ 目标：${tier} 阶 ${cat}`);
+      if (candidates.length === 0) {
+        st.say('【爵制】牌组里没有符合条件的牌');
+        return;
+      }
+      st.rng.shuffle(candidates);
+      const c = candidates[0];
+      const deck = st.p[p].deck;
+      deck.splice(deck.indexOf(c), 1);
+      st.place(c, 'hand', p);
+      st.rng.shuffle(st.p[p].deck);
+      st.say(`【爵制】随机获得【${st.name(c)}】，洗牌`);
+    },
+  },
+
   /**
    * 【上相壶】自己回合内，一回合一次：收纳对方 2 张手牌，持续到对方回合结束。
-   * 收纳期间壶离场 → 被收纳的牌留在除外区（壶碎牌灭）。
+   * 收纳期间壶被破坏 → 壶自身除外；被收纳牌暂按现有裁决留在除外区。
    */
   上相壶: {
     label: '收纳对方 2 张手牌，直到对方回合结束',
@@ -4387,7 +4560,10 @@ export const PREVENTS: Record<string, PreventDef> = {
       });
       if (pool.length > 0) return OKP;
       // 圆满：除外区的装备也能当替代
-      if (isYuanman(st, p) && st.p[p].banished.some((c) => st.category(c) === 'equip')) {
+      if (
+        isYuanman(st, p) &&
+        st.p[p].banished.some((c) => !st.cards[c].permanentlyBanished && st.category(c) === 'equip')
+      ) {
         return OKP;
       }
       return { ok: false, why: '场上没有装备牌可替代' };
@@ -4395,7 +4571,7 @@ export const PREVENTS: Record<string, PreventDef> = {
     run: async ({ st, io, p, amount }) => {
       // 圆满（2026-12-02 补齐）："可以改为将一张装备牌从除外区返回墓地作为替代"
       const banishedEquips = isYuanman(st, p)
-        ? st.p[p].banished.filter((c) => st.category(c) === 'equip')
+        ? st.p[p].banished.filter((c) => !st.cards[c].permanentlyBanished && st.category(c) === 'equip')
         : [];
       if (banishedEquips.length > 0) {
         const mode = await io.askChoice(p, {

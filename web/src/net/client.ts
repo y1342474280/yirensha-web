@@ -133,6 +133,16 @@ export class NetClient {
     this.send({ type: 'answer', qid, value });
   }
 
+  /** 本地传输直接投递服务器消息；WebSocket 路径也复用同一套解析后处理。 */
+  receiveServerMessage(msg: ServerMsg): void {
+    this.onMessage(msg);
+  }
+
+  /** 单机房间使用固定的本地座位令牌，不应覆盖联机重连凭据。 */
+  protected shouldPersistWelcome(): boolean {
+    return true;
+  }
+
   private onMessage(msg: ServerMsg): void {
     switch (msg.type) {
       case 'welcome': {
@@ -141,10 +151,12 @@ export class NetClient {
         // 只采纳格式合法的房间码；异常回传不得覆盖连接时的房间
         // （历史上服务器回过字面量 'room'，污染了地址栏与凭据存储）
         if (/^[A-Z0-9]{3,8}$/.test(msg.room)) this.room = msg.room;
-        // 重连凭据存本地：刷新页面自动回座
-        try {
-          localStorage.setItem(`kapaiKey:${this.room}`, msg.playerKey);
-        } catch { /* 隐私模式忽略 */ }
+        // 重连凭据存本地：刷新页面自动回座；单机模式没有远端房间，不写该键。
+        if (this.shouldPersistWelcome()) {
+          try {
+            localStorage.setItem(`kapaiKey:${this.room}`, msg.playerKey);
+          } catch { /* 隐私模式忽略 */ }
+        }
         const r = this.helloResolver;
         this.helloResolver = null;
         this.helloRejecter = null;

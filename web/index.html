@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#101827" />
 <title>异人杀 · 电子版原型</title>
 <style>
   /* ================================================================
@@ -724,8 +725,13 @@
   .overbox .ovsub { color: var(--dim); font-size: 13px; margin-bottom: 22px; }
 
   /* ---------- 骰子提示 ---------- */
-  .dicetoast {
+  .toast-stack {
     position: fixed; top: 14px; right: 16px; z-index: 60;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
+    max-width: min(460px, 90vw); pointer-events: none;
+  }
+  .dicetoast {
+    position: relative; top: auto; right: auto; z-index: 60;
     display: flex; align-items: center; gap: 10px;
     background: linear-gradient(180deg, #232c42, #1a2132);
     border: 1px solid var(--line-strong);

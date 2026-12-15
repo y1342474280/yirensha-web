@@ -38,7 +38,7 @@ import { NullIO } from '../core/io';
 import { NetClient } from '../net/client';
 import { AskKind, AnswerValue } from '../net/protocol';
 import { openRulebook } from './rules';
-import { cardImgHtml } from './cardArt';
+import { CARD_RATIO, cardImgHtml, preloadCardArtQueue, allCardArtNames } from './cardArt';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -101,6 +101,11 @@ export class UI {
    * null = 没人；等于自己时显示的是响应条，不显示这条。
    */
   private thinking: PlayerId | null = null;
+  /** 单人模式：AI 正在规划主动动作或处理提问（此时通常还没有 pending ask）。 */
+  private aiPlanning = false;
+  /** 单人模式标记与退出清理；联机不使用。 */
+  private solo = false;
+  onHome: (() => void) | null = null;
   /** 联机连接中途断开（服务器关房/网络断/无操作被踢）→ 整屏提示 */
   private netClosed = false;
   /**
@@ -130,11 +135,63 @@ export class UI {
   /** 本次 pointer 拖拽是否已越过阈值（用于抑制松手后的 click 弹预览） */
   private dragMoved = false;
   private ghostEl: HTMLElement | null = null;
-  private pressStart: { x: number; y: number; pointerId: number; card: number } | null = null;
+  private pressStart: { x: number; y: number; pointerId: number; card: number; height: number } | null = null;
   private suppressClickUntil = 0;
+  /** 本次拖拽起点与半张卡高度阈值；桌面 DnD 与触屏 Pointer 共用。 */
+  private dragStartY = 0;
+  private dragThreshold = 0;
+  private dragArmed = false;
+  /** 上一帧的牌堆与抽牌计数，只给真正从牌堆抽到手里的牌补间。 */
+  private drawAnimMemory: {
+    turn: number;
+    draws: [number, number];
+    decks: [CardId[], CardId[]];
+    zones: Map<CardId, string>;
+  } | null = null;
+  private pendingDrawAnims = new Map<
+    string,
+    { p: PlayerId; source: PlayerId; card: CardId; token: number; hidden: boolean }
+  >();
+  private drawAnimSeq = 0;
+  /** 成功出牌的公开战报游标：logTotal 可正确处理战报只保留尾部 400 条的情况。 */
+  private playLogTotal = -1;
+  private serverLogTotal = 0;
+  private playRevealQueue: { p: PlayerId; name: string; rapid: boolean }[] = [];
+  private playRevealActive: {
+    el: HTMLElement;
+    startedAt: number;
+    fadeTimer: number;
+    finishTimer: number;
+  } | null = null;
+  private lastPlayRevealAt = 0;
+  private juezhiConfirm: CardId | null = null;
+  private introPlayed = false;
+  private highestTurnSeen = 0;
+  private artPreloadStarted = false;
+  private openingArtReady: Promise<void> = Promise.resolve();
 
   constructor() {
     this.root = document.getElementById('app')!;
+    // 原生 DnD 的 dragover/drop 必须覆盖整个棋盘：只监听战场会让牌刚向上
+    // 拖出半张卡、尚未进入战场时无法松手。是否出牌由纵向位移判定。
+    this.root.addEventListener('dragover', (ev) => {
+      if (this.dragId == null) return;
+      ev.preventDefault();
+      this.updateDragArmed(ev.clientY);
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = this.dragArmed ? 'move' : 'none';
+    });
+    this.root.addEventListener('drop', (ev) => {
+      if (this.dragId == null) return;
+      ev.preventDefault();
+      this.updateDragArmed(ev.clientY);
+      const c = this.dragId;
+      const play = this.dragArmed && this.canDragCard(c);
+      this.finishDragVisuals();
+      if (play) {
+        this.suppressClickUntil = performance.now() + 350;
+        void this.onPlay(c);
+      }
+    });
     // 手牌双模式（用户 2026-12-02，参考阴阳师百闻牌）：
     // 点手牌区 → 手牌居中放大；点屏幕其他位置 → 手牌收进右下角小牌叠。
     // 必须绑在 document 上且只绑一次 —— render() 是全量重绘，绑在 root 上会反复叠加。
@@ -170,6 +227,7 @@ export class UI {
    * 联机下"我方"永远是自己。
    */
   private sideName(p: PlayerId): string {
+    if (this.solo && p === 1) return '玄机 AI（后手）';
     return `${p === this.me ? '我方' : '对手'}（${p === 0 ? '先手' : '后手'}）`;
   }
 
@@ -183,17 +241,42 @@ export class UI {
     return line.replace(/P0/g, '先手').replace(/P1/g, '后手');
   }
 
-  /** 进入联机模式：接线 NetClient 的事件 */
-  bindNet(net: NetClient): void {
+  /** 进入对局：接线 NetClient 的事件；单人模式复用同一套掩码视图与弹窗。 */
+  bindNet(net: NetClient, opts: { solo?: boolean } = {}): void {
     this.net = net;
+    this.solo = opts.solo === true;
+    // 新对局绑定新的日志流；清掉上一局尚未播完的视觉队列（不影响重连后的同一局）。
+    this.playLogTotal = -1;
+    this.serverLogTotal = 0;
+    this.playRevealQueue.length = 0;
+    this.juezhiConfirm = null;
+    this.introPlayed = false;
+    this.highestTurnSeen = 0;
+    this.artPreloadStarted = false;
+    this.openingArtReady = Promise.resolve();
+    document.querySelectorAll('.duel-intro').forEach((el) => el.remove());
+    if (this.playRevealActive) {
+      window.clearTimeout(this.playRevealActive.fadeTimer);
+      window.clearTimeout(this.playRevealActive.finishTimer);
+      this.playRevealActive.el.remove();
+      this.playRevealActive = null;
+    }
+    document.querySelectorAll('.playreveal').forEach((el) => el.remove());
+    // 同上：新对局重新建立牌堆/手牌差异基线，旧飞牌的延时回调按 token 失效。
+    this.drawAnimMemory = null;
+    this.pendingDrawAnims.clear();
+    this.drawAnimSeq += 1;
+    document.querySelectorAll('.drawfly').forEach((el) => el.remove());
     net.setHooks({
-      onWelcome: (seat) => {
+      onWelcome: (seat, _key, _room, resumed) => {
         this.me = seat;
+        if (resumed) this.introPlayed = true;
         this.render();
       },
-      onState: (_view, _logTotal, _gameOver, thinking) => {
+      onState: (_view, logTotal, _gameOver, thinking) => {
         this.busy = false;
         this.thinking = thinking;
+        this.serverLogTotal = logTotal;
         this.render();
       },
       onAsk: (qid, kind, p, ctx) => {
@@ -201,8 +284,18 @@ export class UI {
       },
       onDice: (info) => this.onDice(info),
       onGameOver: () => this.render(),
-      onOpp: (online, name) => this.toast(online ? `对手 ${name} 已上线` : `对手 ${name} 已掉线，等待重连…`),
-      onError: (msg) => this.toast(`⚠ ${msg}`),
+      onOpp: (online, name) => {
+        if (this.solo) return;
+        this.toast(online ? `对手 ${name} 已上线` : `对手 ${name} 已掉线，等待重连…`);
+      },
+      onError: (msg) => {
+        // 非法/过期意图可能在服务器 busy 检查处直接拒绝且不广播 state。
+        // 必须解除本地等待，否则之后所有操作都被 this.busy 吞掉。
+        this.busy = false;
+        this.toast(`⚠ ${msg}`);
+        this.render();
+        this.net?.send({ type: 'ping' });
+      },
       onDead: (msg) => {
         this.toast(`⛔ ${msg}`);
         this.render();
@@ -215,12 +308,39 @@ export class UI {
     });
   }
 
+  /** 由本地 AI 调度器更新；只影响提示条，不代替任何引擎提问。 */
+  setAIThinking(value: boolean): void {
+    if (!this.solo || this.aiPlanning === value) return;
+    this.aiPlanning = value;
+    if (this.net?.view) this.render();
+  }
+
+  /** 返回大厅前先停止本地 AI 定时器与消息桥。 */
+  private goHome(): void {
+    this.onHome?.();
+    this.onHome = null;
+    location.href = location.pathname;
+  }
+
+  /** 多条轻提示共用一个纵向栈，避免固定坐标互相遮挡。 */
+  private toastHost(): HTMLDivElement {
+    let host = document.querySelector<HTMLDivElement>('.toast-stack');
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'toast-stack';
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
   /** 轻提示（1.8s 自动消失）。联机下服务器的 error/opp 事件走这里。 */
   private toast(msg: string): void {
     const el = document.createElement('div');
     el.className = 'dicetoast';
     el.textContent = msg;
-    document.body.appendChild(el);
+    const host = this.toastHost();
+    host.appendChild(el);
+    while (host.children.length > 3) host.firstElementChild?.remove();
     window.setTimeout(() => el.remove(), 1800);
   }
 
@@ -241,7 +361,7 @@ export class UI {
    * 重新打开房间链接即可凭原座位回来（playerKey 在 localStorage 里）。
    */
   private netClosedHtml(): string {
-    return `<div class="waiting"><div class="wcard">
+    return `<div class="waiting fs-overlay"><div class="wcard fullscreen-panel fs-wait">
       <div class="whero">异 人 杀</div>
       <h1 class="wtitle">连接已断开</h1>
       <div class="wsub2">与对局服务器的连接中断了（服务器关闭、网络中断，或长时间未操作被踢出）。点「重新连接」回到本局；座位凭据保存在本机，回来还是原来的座位。</div>
@@ -254,7 +374,7 @@ export class UI {
   private waitingHtml(): string {
     const code = this.net?.room || (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
     const link = this.waitLink;
-    return `<div class="waiting"><div class="wcard">
+    return `<div class="waiting fs-overlay"><div class="wcard fullscreen-panel fs-wait">
       <div class="whero">异 人 杀</div>
       <h1 class="wtitle">${link ? '等待对手加入' : '正在连接…'}</h1>
       <div class="wsub2">${
@@ -332,7 +452,7 @@ export class UI {
           void navigator.clipboard?.writeText(this.waitLink).then(() => this.toast('邀请链接已复制'));
         };
       const home = this.root.querySelector<HTMLButtonElement>('#whome');
-      if (home) home.onclick = () => (location.href = location.pathname);
+      if (home) home.onclick = () => this.goHome();
       return;
     }
     // 中途断连（服务器关房 / 网络断 / 20 分钟无操作被踢）：整屏告知，别留假死的棋盘
@@ -341,11 +461,26 @@ export class UI {
       const again = this.root.querySelector<HTMLButtonElement>('#ncreconnect');
       if (again) again.onclick = () => location.reload();
       const home = this.root.querySelector<HTMLButtonElement>('#nchome');
-      if (home) home.onclick = () => (location.href = location.pathname);
+      if (home) home.onclick = () => this.goHome();
       return;
     }
-    if (this.modalOpen && !this.resonPending) return;
     const st = this.st;
+    if (st.turn <= 1 && this.highestTurnSeen > 2) {
+      this.introPlayed = false;
+      this.artPreloadStarted = false;
+      this.openingArtReady = Promise.resolve();
+      document.querySelectorAll('.duel-intro').forEach((el) => el.remove());
+    }
+    this.highestTurnSeen = Math.max(this.highestTurnSeen, st.turn);
+    if (this.juezhiConfirm != null && !this.juezhiIsReady(this.juezhiConfirm)) {
+      this.juezhiConfirm = null;
+    }
+    // 即使弹窗打开、本次不重绘棋盘，也要更新差异基线；否则关闭弹窗后会把
+    // 弹窗期间发生的抽牌当成“刚发生”补播。
+    const drawEvents = this.takeDrawEvents(st);
+    // 选择目标 / 响应弹窗也不能推迟出牌展示；只跳过棋盘重绘与手牌动画。
+    this.detectPlayReveals(st);
+    if (this.modalOpen && !this.resonPending) return;
     // 联机：永远显示自己
     const me = this.me;
     const opp = other(me);
@@ -366,36 +501,71 @@ export class UI {
      *   右栏 = 战报（垂直居中、独立成卷；手机端收成右侧抽屉，默认收起）；
      *   底部 = 手牌 + 右下角（墓地大 / 除外小 / 攻击 / 结束回合）。
      */
-    parts.push('<div class="duel">');
+    parts.push('<div class="duel battlefield-v2">');
 
-    // 左：双方档案
+    // 左：双方档案；牌河独立为左缘窄轨，不占档案面板宽度。
     parts.push(`<aside class="rail-left">
       ${this.playerBar(opp, false)}
       ${this.playerBar(me, true)}
     </aside>`);
-
-    // 中：对峙战场
-    parts.push('<main class="stage">');
-    parts.push(`<div class="stagebar">
-      <span class="sbturn">第 ${st.turn} 回合<i>·</i>${this.shortName(st.priority)} 优先</span>
-      <div class="sbtools">
-        <button type="button" class="rulebtn" id="rules" title="随时查阅游戏规则与词条">规 则</button>
-        <button type="button" class="timingmode" id="timing" title="点击切换时点模式：&#10;自动：只在发动时刻（出牌/效果/攻击）问，簿记时刻不打扰。&#10;手动：每个时点都问，适合卡细节。&#10;关闭：时点与连锁响应一律不问（共鸣/余烬触发照常）。">
-          <span>时点</span>
-          <em class="on">${st.timingMode === 'auto' ? '自动' : st.timingMode === 'manual' ? '手动' : '关闭'}</em>
-        </button>
+    parts.push(`<aside class="river-rail" aria-label="双方牌河">
+      ${this.riverBtnHtml(opp)}
+      ${this.riverBtnHtml(me)}
+    </aside>`);
+    // 对手手牌：上方中部倒插卡背。仅渲染数量与装饰性卡背，不接触对手实例 ID。
+    const oppHandCount = st.p[opp].hand.length;
+    const oppBacks = Array.from({ length: Math.min(5, oppHandCount) });
+    parts.push(`<div class="opp-hand" aria-label="对手手牌 ${oppHandCount} 张，内容保密" title="对手手牌 ${oppHandCount} 张 · 内容保密">
+      <div class="opp-hand-fan" aria-hidden="true">
+        ${oppBacks.map(() => '<i></i>').join('')}
       </div>
+      <span class="opp-hand-count">手牌 <b>${oppHandCount}</b> · 保密</span>
     </div>`);
+
+    // 中：对峙战场（回合控制移到右上 command-rail）。
+    parts.push('<main class="stage">');
     parts.push(`<section class="field opponent">${this.fieldHtml(opp, false)}</section>`);
     parts.push('<div class="vssplit" aria-hidden="true"><i></i><span>对 峙</span><i></i></div>');
     parts.push(`<section class="field own">${this.fieldHtml(me, true)}</section>`);
     parts.push('</main>');
 
+    // 右上：回合信息 / 规则 / 时点；右侧上下为双方牌堆。
+    parts.push(`<aside class="command-rail">
+      <div class="turn-plaque">
+        <span class="turn-kicker">第 ${st.turn} 回合</span>
+        <b>${this.shortName(st.priority)} 优先</b>
+      </div>
+      <div class="command-buttons">
+        <button type="button" class="rulebtn" id="rules" title="随时查阅游戏规则与词条">规则</button>
+        <button type="button" class="timingmode" id="timing" title="点击切换时点模式：&#10;自动：只在发动时刻（出牌/效果/攻击）问，簿记时刻不打扰。&#10;手动：每个时点都问，适合卡细节。&#10;关闭：时点与连锁响应一律不问（共鸣/余烬触发照常）。">
+          <span>时点</span>
+          <em class="on">${st.timingMode === 'auto' ? '自动' : st.timingMode === 'manual' ? '手动' : '关闭'}</em>
+        </button>
+        <button type="button" class="logtab${this.logOpen ? ' active' : ''}" id="logtab" title="查看战报">${this.logOpen ? '收起' : '战报'}</button>
+      </div>
+      <div class="deck-piles">
+        ${this.deckPileHtml(opp, false)}
+        ${this.deckPileHtml(me, true)}
+      </div>
+      <div class="end-token-wrap">
+        <button class="btn primary endbtn" id="end" ${
+          st.phase === 'play' &&
+          st.gameOver == null &&
+          !this.pending &&
+          !this.resonanceBlocking &&
+          !this.busy &&
+          st.active === this.me
+            ? ''
+            : 'disabled'
+        }><span>结束</span><small>回合</small></button>
+      </div>
+    </aside>`);
+
     /*
-     * 右：战报。桌面常驻（垂直居中），窄屏是 fixed 抽屉 —— 见 paper-theme.css
-     * 的 v9 段；#logtab 是抽屉的拉手（桌面 display:none）。
+     * 右：战报抽屉。#logtab 是拉手，保留原有自动滚动和连锁区域。
      */
-    parts.push(`<aside class="lograil${this.logOpen ? ' open' : ''}">
+    parts.push(`<aside class="lograil${this.logOpen ? ' open' : ''}" aria-label="战报">
+      ${this.logOpen ? '<button type="button" class="fs-close logclose" id="logclose" aria-label="关闭战报">✕</button>' : ''}
       <div class="logwrap" id="log">${this.logHtml()}</div>
       ${
         st.chain.length > 0
@@ -403,9 +573,6 @@ export class UI {
           : ''
       }
     </aside>`);
-    parts.push(
-      `<button type="button" class="logtab" id="logtab" title="战报">${this.logOpen ? '收起' : '战 报'}</button>`,
-    );
 
     /*
      * 手牌双模式：展开 / 收起。响应或共鸣挂着时强制展开 ——
@@ -417,34 +584,35 @@ export class UI {
     parts.push('<div class="dockmain">');
     if (this.pending) parts.push(this.responseBar());
     if (this.resonPending) parts.push(this.resonanceBar());
+    if (this.juezhiConfirm != null && !this.pending && !this.resonPending) {
+      parts.push(`<div class="active-confirm" role="group" aria-label="是否发动爵制">
+        <span>是否发动【爵制】？</span>
+        <button type="button" class="btn primary" id="juezhi-yes">发动</button>
+        <button type="button" class="btn" id="juezhi-no">取消</button>
+      </div>`);
+    }
     const think = this.thinkingBar();
     if (think) parts.push(think);
     if (handOpen) {
       parts.push(`<div class="handwrap">
         <div class="handlabel"><span>手牌</span><b>${viewHand.length}</b>${
-          this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 拖到战场打出 · 点卡看全文 · 右键 / 长按看大图</i>'
+          this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 向上拖过半张牌即可打出 · 点卡看全文 · 右键 / 长按看大图</i>'
         }</div>
         <div class="hand" style="--n:${viewHand.length}">${viewHand.map((c, i) => this.cardHtml(c, me, canAct, i, viewHand.length)).join('') || '<span class="empty">空</span>'}</div>
       </div>`);
     }
     parts.push('</div>');
 
-    // 右下：手牌收起时的小牌叠 + 区域（我方/对方 各一套：墓地大、除外小）+ 行动
+    // 右下：手牌收起时的小牌叠 + 双方公开区域 + 攻击。
     parts.push(`<div class="docktools">
       ${handOpen ? '' : this.handMiniHtml(viewHand)}
       ${this.dockZonesHtml()}
       <div class="dtacts">
-        <button class="btn atkbtn" id="atk" title="${esc(this.atkTip(me))}" ${this.canAttack() ? '' : 'disabled'}>攻击 · ${this.totalAtk(me)}</button>
-        <button class="btn primary endbtn" id="end" ${
-          st.phase === 'play' &&
-          st.gameOver == null &&
-          !this.pending &&
-          !this.resonanceBlocking &&
-          !this.busy &&
-          st.active === this.me
-            ? ''
-            : 'disabled'
-        }>结束回合</button>
+        <button class="btn atkbtn" id="atk" title="${esc(this.atkTip(me))}" ${this.canAttack() ? '' : 'disabled'}>
+          <span class="atk-icon" aria-hidden="true"></span>
+          <span>攻击</span>
+          <b>${this.totalAtk(me)}</b>
+        </button>
       </div>
     </div>`);
     parts.push('</div>');
@@ -455,6 +623,7 @@ export class UI {
     if (st.gameOver != null) parts.push(this.gameOverHtml());
 
     this.root.innerHTML = parts.join('');
+    this.prepareDuelPresentation();
 
     // 绑定事件
     // 手牌点击：连锁响应中点可响应的牌 = 响应；否则 = 左侧悬浮完整卡图。
@@ -469,17 +638,40 @@ export class UI {
         else this.openCardDock(id, true);
       };
     });
+    this.bindCardPeek();
     // 场上格子点击：左侧悬浮完整卡图（「发动」按钮有自己的 data-active 分支）
     this.root.querySelectorAll<HTMLElement>('[data-fieldcard]').forEach((el) => {
-      el.onclick = () => this.openCardDock(Number(el.dataset.fieldcard), false);
+      el.onclick = () => {
+        const id = Number(el.dataset.fieldcard);
+        if (this.juezhiCanConfirm(id)) {
+          this.juezhiConfirm = id;
+          this.render();
+          return;
+        }
+        this.openCardDock(id, false);
+      };
     });
     this.bindHandDrag();
     this.root.querySelectorAll<HTMLElement>('[data-active]').forEach((el) => {
       el.onclick = (ev) => {
         ev.stopPropagation(); // 别让点击冒泡去触发"打出这张牌"
-        void this.onActive(Number(el.dataset.active));
+        const id = Number(el.dataset.active);
+        if (this.juezhiCanConfirm(id)) {
+          this.juezhiConfirm = id;
+          this.render();
+          return;
+        }
+        void this.onActive(id);
       };
     });
+    const juezhiYes = this.root.querySelector<HTMLButtonElement>('#juezhi-yes');
+    if (juezhiYes) juezhiYes.onclick = () => void this.confirmJuezhi();
+    const juezhiNo = this.root.querySelector<HTMLButtonElement>('#juezhi-no');
+    if (juezhiNo)
+      juezhiNo.onclick = () => {
+        this.juezhiConfirm = null;
+        this.render();
+      };
     this.root.querySelectorAll<HTMLElement>('[data-heroskill]').forEach((el) => {
       el.onclick = () => void this.onHeroSkill(el.dataset.heroskill!);
     });
@@ -523,6 +715,12 @@ export class UI {
         this.logOpen = !this.logOpen;
         this.render();
       };
+    const logclose = this.root.querySelector<HTMLButtonElement>('#logclose');
+    if (logclose)
+      logclose.onclick = () => {
+        this.logOpen = false;
+        this.render();
+      };
     // 墓地 / 除外区 / 牌河按钮：打开查看器
     this.root.querySelectorAll<HTMLElement>('[data-z]').forEach((el) => {
       el.onclick = () =>
@@ -533,7 +731,7 @@ export class UI {
     });
     // 终局 → 回大厅
     const goHome = this.root.querySelector<HTMLButtonElement>('#gohome');
-    if (goHome) goHome.onclick = () => (location.href = location.pathname);
+    if (goHome) goHome.onclick = () => this.goHome();
 
     // 手牌区：鼠标滚轮横扫翻看（手牌多时不必拖进度条）
     const hand = this.root.querySelector<HTMLElement>('.hand');
@@ -552,16 +750,283 @@ export class UI {
 
     const log = this.root.querySelector('#log');
     if (log) log.scrollTop = log.scrollHeight;
+
+    // 只有已进入末段交接的牌才在重绘后继续隐藏；飞行前段仍保留真实占位。
+    for (const anim of this.pendingDrawAnims.values()) {
+      if (anim.hidden) this.hideDrawnCard(anim.card, anim.p);
+    }
+    this.playDrawAnimations(drawEvents);
+  }
+
+  /**
+   * 从公开战报提取“成功宣告打出”。战报行格式由 announceActivation 固定为
+   * `【玩家】打出【卡名】…`；只认这一动词，避免把“无效/反击/获得”误播。
+   */
+  private detectPlayReveals(st: GameState): void {
+    const total = this.serverLogTotal || st.log.length;
+    if (this.playLogTotal < 0) {
+      this.playLogTotal = total;
+      return;
+    }
+    if (total <= this.playLogTotal) {
+      this.playLogTotal = total;
+      return;
+    }
+    // logTotal 是累计条数；total - log.length 是已被裁掉的旧日志条数。
+    const discarded = Math.max(0, total - st.log.length);
+    const fresh = st.log.slice(Math.max(0, this.playLogTotal - discarded));
+    this.playLogTotal = total;
+    const now = performance.now();
+    // 正式战报为 `P0 打出【卡】`（cnLog 转成“先手”）；兼容 `【先手】打出【卡】`。
+    const parsePlayLine = (raw: string): { speaker: string; name: string } | null => {
+      const m = this.cnLog(raw).trimStart().match(/^(?:【)?(先手|后手)(?:】)?\s*打出【([^】]+)】/);
+      return m ? { speaker: m[1], name: m[2] } : null;
+    };
+    const playLines = fresh.map(parsePlayLine).filter((x): x is { speaker: string; name: string } => x != null);
+    const batchRapid = playLines.length > 1 || now - this.lastPlayRevealAt < 2200 || !!this.playRevealActive;
+    for (const parsed of playLines) {
+      const speaker = parsed.speaker;
+      const p: PlayerId | null = speaker === '先手' || speaker === 'P0' ? 0 : speaker === '后手' || speaker === 'P1' ? 1 : null;
+      if (p == null) continue;
+      const rapid = batchRapid;
+      this.lastPlayRevealAt = now;
+      this.playRevealQueue.push({ p, name: parsed.name, rapid });
+    }
+    if (this.playRevealActive && this.playRevealQueue.length) this.shortenPlayRevealForNext();
+    this.pumpPlayReveal();
+  }
+
+  private pumpPlayReveal(): void {
+    if (this.playRevealActive || !this.playRevealQueue.length) return;
+    const item = this.playRevealQueue.shift()!;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = reduce ? 900 : item.rapid ? 1000 : 2000;
+    const host = document.createElement('div');
+    host.className = `playreveal ${item.p === this.me ? 'is-me' : 'is-opp'} ${item.rapid ? 'is-rapid' : ''}`;
+    host.setAttribute('role', 'status');
+    host.setAttribute('aria-label', `${item.p === this.me ? '我方' : '对方'}打出 ${item.name}`);
+    host.innerHTML = `
+      <div class="playreveal-card">${cardImgHtml(item.name, 'playreveal-img', true)}</div>
+      <div class="playreveal-copy">
+        <span class="playreveal-who">${item.p === this.me ? '我方打出' : '对方打出'}</span>
+        <strong>${esc(item.name)}</strong>
+      </div>`;
+    document.body.appendChild(host);
+    // 强制首帧后再加 in，保证 transition 生效。
+    void host.offsetWidth;
+    host.classList.add('in');
+    const fadeAt = Math.max(300, duration - 360);
+    const active = {
+      el: host,
+      startedAt: performance.now(),
+      fadeTimer: window.setTimeout(() => host.classList.add('out'), fadeAt),
+      finishTimer: 0,
+    };
+    active.finishTimer = window.setTimeout(() => {
+      host.remove();
+      this.playRevealActive = null;
+      this.pumpPlayReveal();
+    }, duration);
+    this.playRevealActive = active;
+  }
+
+  /** 连续出牌时，当前牌至少展示 1 秒，然后立即切到队列中的下一张。 */
+  private shortenPlayRevealForNext(): void {
+    const active = this.playRevealActive;
+    if (!active) return;
+    const wait = Math.max(0, 1000 - (performance.now() - active.startedAt));
+    window.clearTimeout(active.fadeTimer);
+    window.clearTimeout(active.finishTimer);
+    window.setTimeout(() => {
+      if (this.playRevealActive?.el !== active.el) return;
+      active.el.classList.add('out', 'fast-out');
+      this.playRevealActive = null;
+      this.pumpPlayReveal();
+      window.setTimeout(() => active.el.remove(), 150);
+    }, wait);
+  }
+
+  private drawAnimKey(p: PlayerId, card: CardId): string {
+    return `${p}:${card}`;
+  }
+
+  private handCardEl(p: PlayerId, card: CardId): HTMLElement | null {
+    if (p !== this.me) return null;
+    return this.root.querySelector<HTMLElement>(`.hand .card[data-card="${card}"]`);
+  }
+
+  private hideDrawnCard(card: CardId, p: PlayerId): void {
+    this.handCardEl(p, card)?.classList.add('draw-incoming');
+  }
+
+  /**
+   * 抽牌补间：牌背克隆从真实牌堆位置飞到新手牌的最终位置。
+   * 不改变状态、不等待服务器；真实手牌只在动画期间临时透明，结束即恢复。
+   */
+  private playDrawAnimations(events: { p: PlayerId; source: PlayerId; card: CardId }[]): void {
+    if (!events.length) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const liveEvents = events.filter(({ p, card }) => {
+      if (this.pendingDrawAnims.has(this.drawAnimKey(p, card))) return false;
+      if (!this.st.p[p].hand.includes(card)) return false;
+      // 展开时飞向具体新牌；收起时飞向小牌叠。对方只有占位实例，飞向手牌计数。
+      return [
+        this.handCardEl(p, card),
+        p === this.me ? this.root.querySelector<HTMLElement>('.handmini .hmstack') : null,
+        p !== this.me ? this.root.querySelector<HTMLElement>('.opp-hand-fan') : null,
+        this.root.querySelector<HTMLElement>(`.seatwrap[data-seat="${p}"] .phandnote`),
+        this.root.querySelector<HTMLElement>(`.seatwrap[data-seat="${p}"] .pavatar`),
+      ].some((el) => el?.isConnected && el.getClientRects().length > 0);
+    });
+    if (!liveEvents.length) return;
+
+    for (const { p, source, card } of liveEvents) {
+      const key = this.drawAnimKey(p, card);
+      const token = ++this.drawAnimSeq;
+      const record = { p, source, card, token, hidden: false };
+      this.pendingDrawAnims.set(key, record);
+      if (reduceMotion) {
+        this.finishDrawAnimation(key);
+        continue;
+      }
+      // 前段保留真实手牌占位；末段隐藏真身，让放大的牌背与卡面无缝交接。
+      const delay = Math.min(5, this.pendingDrawAnims.size - 1) * 55;
+      window.setTimeout(() => {
+        const current = this.pendingDrawAnims.get(key);
+        if (current?.token !== token) return;
+        current.hidden = true;
+        this.hideDrawnCard(card, p);
+      }, delay + 285);
+      window.setTimeout(() => {
+        // 超时后若已被新状态移除，也只清理记录，不访问旧节点。
+        if (this.pendingDrawAnims.get(key)?.token !== token) return;
+        void this.animateOneDraw(record);
+      }, delay);
+    }
+  }
+
+  private async animateOneDraw(anim: { p: PlayerId; source: PlayerId; card: CardId; token: number }): Promise<void> {
+    const p: PlayerId = anim.p;
+    const card = anim.card;
+    const key = this.drawAnimKey(p, card);
+    const source = this.root.querySelector<HTMLElement>(`.deckpn[data-seat="${anim.source}"] .deckpile-art i:last-child`);
+    const targets = [
+      this.handCardEl(p, card),
+      p === this.me ? this.root.querySelector<HTMLElement>('.handmini .hmstack') : null,
+      p !== this.me ? this.root.querySelector<HTMLElement>('.opp-hand-fan') : null,
+      this.root.querySelector<HTMLElement>(`.seatwrap[data-seat="${p}"] .phandnote`),
+      this.root.querySelector<HTMLElement>(`.seatwrap[data-seat="${p}"] .pavatar`),
+    ];
+    const target = targets.find((el) => el?.isConnected && el.getClientRects().length > 0) ?? null;
+    if (!source || !target || !source.isConnected) {
+      this.finishDrawAnimation(key);
+      return;
+    }
+    const s = source.getBoundingClientRect();
+    const t = target.getBoundingClientRect();
+    const targetCard = this.handCardEl(p, card);
+    const tw = targetCard ? t.width : anim.p === this.me ? Math.min(104, Math.max(54, t.width)) : 34;
+    const th = targetCard ? t.height : tw / CARD_RATIO;
+    const w = Math.min(54, Math.max(24, s.width || 42));
+    const h = w / CARD_RATIO;
+    const from = { x: s.left + s.width / 2 - w / 2, y: s.top + s.height / 2 - h / 2 };
+    const to = targetCard
+      ? { x: t.left, y: t.top }
+      : anim.p === this.me
+        ? { x: t.left + t.width / 2 - tw / 2, y: t.top + t.height / 2 - th / 2 }
+        : { x: t.left + t.width / 2 - tw / 2, y: t.top - th * .25 };
+    const ghost = document.createElement('div');
+    ghost.className = 'drawfly';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.width = `${w}px`;
+    ghost.style.height = `${h}px`;
+    ghost.style.left = '0';
+    ghost.style.top = '0';
+    document.body.appendChild(ghost);
+    const dx = from.x - to.x;
+    const arc = Math.min(76, Math.max(22, Math.abs(dx) * .13 + 14));
+    const endScaleX = tw / w;
+    const endScaleY = th / h;
+    try {
+      if (typeof ghost.animate !== 'function') {
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+        return;
+      }
+      const animation = ghost.animate(
+        [
+          { transform: `translate3d(${from.x}px, ${from.y}px, 0) rotate(5deg) scale(1)`, opacity: .55, offset: 0 },
+          { transform: `translate3d(${(from.x + to.x) / 2}px, ${Math.min(from.y, to.y) - arc}px, 0) rotate(-3deg) scale(1.08, 1.08)`, opacity: 1, offset: .48 },
+          { transform: `translate3d(${to.x}px, ${to.y}px, 0) rotate(0deg) scale(${endScaleX}, ${endScaleY})`, opacity: .96, offset: .86 },
+          { transform: `translate3d(${to.x}px, ${to.y}px, 0) rotate(0deg) scale(${endScaleX * 1.015}, ${endScaleY * .995})`, opacity: 1, offset: 1 },
+        ],
+        { duration: window.innerWidth <= 980 ? 320 : 390, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'forwards' },
+      );
+      await animation.finished.catch(() => undefined);
+    } finally {
+      ghost.remove();
+      this.finishDrawAnimation(key);
+    }
+  }
+
+  private finishDrawAnimation(key: string): void {
+    const anim = this.pendingDrawAnims.get(key);
+    if (!anim) return;
+    this.pendingDrawAnims.delete(key);
+    this.handCardEl(anim.p, anim.card)?.classList.remove('draw-incoming');
+    // 目标节点可能已因重绘更换；按 id 再清一次，避免新旧节点都停留在透明态。
+    this.root
+      .querySelectorAll<HTMLElement>(`.hand .card[data-card="${anim.card}"].draw-incoming`)
+      .forEach((el) => el.classList.remove('draw-incoming'));
+    this.handCardEl(anim.p, anim.card)?.classList.add('draw-landed');
+    window.setTimeout(() => {
+      this.handCardEl(anim.p, anim.card)?.classList.remove('draw-landed');
+    }, 260);
+  }
+
+  /**
+   * 对比上一帧，识别真正的“从牌堆抽到手牌”。
+   * 抽牌计数用于排除检索 / 引渡等也会让牌堆减少、手牌增加的效果；
+   * 回合切换时 stats.draws 会清零，因此同时要求 turn 相同。
+   */
+  private takeDrawEvents(st: GameState): { p: PlayerId; source: PlayerId; card: CardId }[] {
+    const zones = new Map<CardId, string>();
+    for (const c of st.cards) zones.set(c.id, `${c.zoneOwner}:${c.zone}`);
+    const decks: [CardId[], CardId[]] = [[...st.p[0].deck], [...st.p[1].deck]];
+    const draws: [number, number] = [st.p[0].stats.draws, st.p[1].stats.draws];
+    const prev = this.drawAnimMemory;
+    this.drawAnimMemory = { turn: st.turn, draws, decks, zones };
+    if (!prev) return [];
+
+    const events: { p: PlayerId; source: PlayerId; card: CardId }[] = [];
+    for (const p of [0, 1] as PlayerId[]) {
+      const count = Math.max(0, draws[p] - (prev.turn === st.turn ? prev.draws[p] : 0));
+      const candidates = ([0, 1] as PlayerId[]).flatMap((source) => {
+        const deckBefore = new Set(prev.decks[source]);
+        return st.p[p].hand
+          .filter(
+            (c) =>
+              deckBefore.has(c) &&
+              prev.zones.get(c) === `${source}:deck` &&
+              zones.get(c) === `${p}:hand`,
+          )
+          .map((card) => ({ p, source, card }));
+      });
+      // 回合切换会清空 stats.draws，此时以“上一帧在牌堆、现在在手牌”的实际
+      // 实例为准；同回合再用计数排除检索 / 引渡等非抽牌入手。
+      const picked = prev.turn === st.turn && count > 0 ? candidates.slice(-count) : candidates;
+      events.push(...picked);
+    }
+    return events;
   }
 
   /** 终局横幅：胜利 / 败北（联机按视角） */
   private gameOverHtml(): string {
     const w = this.st.gameOver!;
     const title = this.net ? (w === this.me ? '胜 利' : '败 北') : '游 戏 结 束';
-    return `<div class="over"><div class="overbox">
+    return `<div class="over fs-overlay"><div class="overbox fs-result">
       <div class="ovtitle">${title}</div>
       <div class="ovsub">${this.sideName(w)} 获得本局胜利</div>
-      <button class="btn primary" id="gohome">返回大厅</button>
+      <div class="actions"><button class="btn primary" id="gohome">返回大厅</button></div>
     </div></div>`;
   }
 
@@ -619,7 +1084,7 @@ export class UI {
     const hero = ps.hero;
     const title = isHero(hero) ? heroDef(hero).title : '未选择英雄';
     const status = this.statusHtml(p);
-    return `<div class="seatwrap ${isBottom ? 'me' : 'opp'}">
+    return `<div class="seatwrap ${isBottom ? 'me' : 'opp'}" data-seat="${p}">
       ${
         status
           ? `<div class="statusline"><span class="slabel">状态栏</span>${status}</div>`
@@ -639,10 +1104,8 @@ export class UI {
       </div>
       <div class="pnums">
         <span class="pn" title="${esc(this.atkTip(p))}"><b class="atk">${this.totalAtk(p)}</b><i>攻击</i></span>
-        <span class="pn deckpn" title="牌堆剩余 ${ps.deck.length} 张"><b>${ps.deck.length}</b><i>牌堆</i></span>
         ${this.tiersHtml(ps.tiers)}
       </div>
-      <div class="pzones">${this.riverBtnHtml(p)}</div>
       <div class="pskills">
         <span class="plabel">技能</span>
         ${this.heroSkillBtnsHtml(p)}
@@ -840,14 +1303,18 @@ export class UI {
       if (mine && def) {
         const chk = canUseActive(st, p, c, null);
         const used =
-          st.cards[c].activeTurn === st.turn ||
-          Object.values(st.cards[c].fusedActTurn ?? {}).includes(st.turn);
-        const ok = chk.ok && !this.busy && !this.pending;
-        const tip = ok ? `${def.label}（一回合一次）\n\n${st.def(c).text}` : esc(chk.why);
+          !def.repeatable &&
+          (st.cards[c].activeTurn === st.turn ||
+            Object.values(st.cards[c].fusedActTurn ?? {}).includes(st.turn));
+        const ok = chk.ok && !this.busy && !this.pending && !this.resonanceBlocking;
+        const limit = def.repeatable ? '可反复发动' : '一回合一次';
+        const tip = ok ? `${def.label}（${limit}）\n\n${st.def(c).text}` : esc(chk.why);
         act = `<span class="act ${ok ? 'on' : 'off'}" ${ok ? `data-active="${c}"` : ''} title="${tip}">${used ? '已用' : '发动'}</span>`;
       }
+      const juezhiReady =
+        mine && st.name(c) === '爵制' && !!act.includes('act on') && !this.busy && !this.pending;
       const seal = cat === 'equip' ? '装' : isStatus ? '态' : '卡';
-      return `<div class="fcell type-${cat} ${subClass(sub)}" data-fieldcard="${c}" title="${esc(st.def(c).text)}">
+      return `<div class="fcell type-${cat} ${subClass(sub)}${juezhiReady ? ' juezhi-ready' : ''}" data-fieldcard="${c}" title="${esc(st.def(c).text)}">
         ${cardImgHtml(st.name(c), 'cimg', true)}
         <span class="fseal">${seal}</span>
         <span class="fstats">${esc(sub)}${atk} · ${dur}</span>
@@ -1050,24 +1517,69 @@ export class UI {
       !this.pending &&
       !this.resonanceBlocking &&
       !this.busy;
+    const stats = [
+      `${d.tier} 阶`,
+      d.atk != null ? `${d.atk} 攻击` : '',
+      d.dur != null ? `${d.dur} ${d.type === '装备' ? '耐久' : '回合'}` : '',
+    ].filter(Boolean);
     el.innerHTML = `
-      <div class="cphead">
-        <div class="cptitle"><b>${esc(d.name)}${isLegendary(d.name) ? '<span class="dklegend">传说</span>' : ''}</b><span>${esc(d.type)} · ${esc(d.sub)} · ${d.tier} 阶</span></div>
-        <button class="cpclose" id="peekclose" title="收起（Esc）">✕</button>
+      <header class="fs-head cphead">
+        <div class="fs-title">
+          <span class="fs-eyebrow">卡牌图鉴 · ${esc(d.type)}</span>
+          <h2>${esc(d.name)}${isLegendary(d.name) ? '<span class="dklegend">传说</span>' : ''}</h2>
+        </div>
+        <div class="fs-headtools">
+          <button class="fs-close" id="peekclose" title="关闭（Esc）" aria-label="关闭">✕</button>
+        </div>
+      </header>
+      <div class="fs-body cpbody">
+        <div class="cpart">
+          <div class="cpimg">${cardImgHtml(d.name, '', true)}</div>
+        </div>
+        <div class="cpdetails">
+          <div class="cpmeta"><span>${esc(d.sub)}</span>${stats.map((s) => `<i>${esc(s)}</i>`).join('')}</div>
+          ${d.kw.length ? `<div class="cpkeywords">${d.kw.map((k) => `<button type="button" data-cpkeyword="${esc(k)}">${esc(k)}</button>`).join('')}</div>` : ''}
+          <section class="cprule">
+            <h3>卡牌效果</h3>
+            <div class="cptext">${kwd(d.text)}</div>
+          </section>
+          ${fromHand && !canPlayNow && chk ? `<div class="cpwhy">此刻不能打出：${esc(chk.why)}</div>` : ''}
+        </div>
       </div>
-      <div class="cpimg">${cardImgHtml(d.name, '', true)}</div>
-      <div class="cpops">
+      <footer class="fs-foot cpops">
+        <button class="btn" id="peekrules">关键字词典</button>
         ${
           fromHand
             ? `<button class="btn primary" id="peekplay" ${canPlayNow ? '' : 'disabled'}>${
                 cost && cost.cost === 0 ? '免费打出' : `打出 · ${cost?.cost ?? 0} 灵能`
               }</button>`
-            : ''
+            : '<button class="btn primary" id="peekdone">返回战场</button>'
         }
-        ${fromHand && !canPlayNow && chk ? `<span class="cpwhy">此刻不能打出：${esc(chk.why)}</span>` : ''}
-      </div>`;
-    el.classList.add('open');
+      </footer>`;
+    el.classList.add('open', 'fullscreen-panel');
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    document.body.classList.add('modal-open');
     el.querySelector<HTMLElement>('#peekclose')!.onclick = () => this.closeCardDock();
+    el.querySelector<HTMLElement>('#peekdone')?.addEventListener('click', () => this.closeCardDock());
+    el.querySelector<HTMLElement>('#peekrules')!.onclick = () => {
+      this.closeCardDock();
+      openRulebook('terms');
+    };
+    el.querySelectorAll<HTMLElement>('[data-cpkeyword]').forEach((b) => {
+      b.onclick = () => {
+        this.closeCardDock();
+        openRulebook('terms');
+        const key = b.dataset.cpkeyword ?? '';
+        window.setTimeout(() => {
+          const search = document.querySelector<HTMLInputElement>('#rbsearch');
+          if (search) {
+            search.value = key;
+            search.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }, 0);
+      };
+    });
     const play = el.querySelector<HTMLElement>('#peekplay');
     if (play)
       play.onclick = () => {
@@ -1078,6 +1590,9 @@ export class UI {
 
   private closeCardDock(): void {
     this.peekEl?.classList.remove('open');
+    if (!document.querySelector('.overlay, .rbover, .dkdetail, .deckwrap, .fs-confirm, .cardpeek.open')) {
+      document.body.classList.remove('modal-open');
+    }
   }
 
   /**
@@ -1140,9 +1655,17 @@ export class UI {
    * 玩家会以为自己卡死了；说清「是对方在想」就没有这个误会。
    */
   private thinkingBar(): string {
-    if (!this.net || this.thinking == null || this.thinking === this.me) return '';
+    if (!this.net) return '';
+    if (this.solo && this.aiPlanning) {
+      return `<div class="respbar wait solo-thinking">
+        <div class="ri"><b>玄机 AI 正在思考</b><span>正在分析局面、选择动作与响应，稍候就好</span></div>
+      </div>`;
+    }
+    if (this.thinking == null || this.thinking === this.me) return '';
+    const title = this.solo ? '玄机 AI 正在思考' : '对方思考中';
+    const sub = this.solo ? '正在决定如何应对，稍候就好' : '对方正在决定是否响应，稍候就好';
     return `<div class="respbar wait">
-      <div class="ri"><b>对方思考中</b><span>对方正在决定是否响应，稍候就好</span></div>
+      <div class="ri"><b>${title}</b><span>${sub}</span></div>
     </div>`;
   }
 
@@ -1202,10 +1725,23 @@ export class UI {
     const readyR = mine && st.resonReady.some((c) => st.p[p].river.includes(c));
     const freeR = mine && this.engFor().freeResonance(p).length > 0;
     const hot = readyR || freeR;
-    return `<div class="zones">
-      <button class="zbtn ${hot ? 'hot' : ''}" data-z="river" data-zp="${p}" title="牌河：共鸣卡的安息处，点击查看">${
-        hot ? `<span class="zbadge">${readyR ? '待裁决' : '可发动'}</span>` : ''
-      }牌河 <span class="zn">${st.p[p].river.length}</span></button>
+    return `<div class="zones river-zone" data-seat="${p}">
+      <button class="zbtn ${hot ? 'hot' : ''}" data-z="river" data-zp="${p}" title="${mine ? '牌河：点击查看，可发动的共鸣卡会高亮' : '对方牌河：内容保密，仅公开数量；点击查看'}">
+        <span class="river-mark" aria-hidden="true">河</span>
+        <span class="river-copy"><small>${mine ? '我方' : '对方'}</small><b>牌河</b></span>
+        <span class="zn">${st.p[p].river.length}</span>
+        ${hot ? `<span class="zbadge">${readyR ? '待裁决' : '可发动'}</span>` : ''}
+      </button>
+    </div>`;
+  }
+
+  /** 右侧牌堆：只展示卡背与真实剩余张数，不提供查看/排序等不存在的操作。 */
+  private deckPileHtml(p: PlayerId, mine: boolean): string {
+    const n = this.st.p[p].deck.length;
+    return `<div class="deckpile deckpn ${mine ? 'mine' : 'opp'}" data-seat="${p}" title="${mine ? '我方' : '对方'}牌堆剩余 ${n} 张">
+      <span class="deckpile-label">${mine ? '我方' : '对方'}</span>
+      <span class="deckpile-art" aria-hidden="true"><i></i><i></i><i></i></span>
+      <b>${n}</b><small>牌堆</small>
     </div>`;
   }
 
@@ -1234,10 +1770,14 @@ export class UI {
         badge ? `<span class="zbadge">${badge}</span>` : ''
       }<span class="dzk">${label}</span><b>${n}</b></button>`;
     return `<div class="dtzones">
-      ${z(me, 'grave', `grave${hot ? ' hot' : ''}`, '我方墓地', st.p[me].grave.length, '我方墓地：余烬卡可从这里发动，点击查看', hot ? '可发动' : '')}
-      ${z(me, 'banished', 'banish', '我方除外', st.p[me].banished.length, '我方除外区：被放逐的牌，点击查看')}
-      ${z(opp, 'grave', 'ograve', '对方墓地', st.p[opp].grave.length, '对方墓地（公开信息）：点击查看')}
-      ${z(opp, 'banished', 'obanish', '对方除外', st.p[opp].banished.length, '对方除外区（公开信息）：点击查看')}
+      <div class="dtzones-main">
+        ${z(me, 'grave', `grave${hot ? ' hot' : ''}`, '墓地', st.p[me].grave.length, '我方墓地：余烬卡可从这里发动，点击查看', hot ? '可发动' : '')}
+        ${z(me, 'banished', 'banish', '除外', st.p[me].banished.length, '我方除外区：被放逐的牌，点击查看')}
+      </div>
+      <div class="dtzones-other">
+        ${z(opp, 'grave', 'ograve', '对方墓地', st.p[opp].grave.length, '对方墓地（公开信息）：点击查看')}
+        ${z(opp, 'banished', 'obanish', '对方除外', st.p[opp].banished.length, '对方除外区（公开信息）：点击查看')}
+      </div>
     </div>`;
   }
 
@@ -1261,10 +1801,23 @@ export class UI {
      */
     if (zone === 'river' && p !== this.me) {
       const { overlay, box } = this.openModal();
+      box.classList.add('river-dialog');
       box.innerHTML = `
         <h3>${this.sideName(p)} · 牌河</h3>
-        <div class="sub">共 ${cards.length} 张，内容保密。</div>
+        <div class="sub">共 ${cards.length} 张。对手牌河仅公开数量，不展示卡名与顺序。</div>
+        <div class="river-secret" aria-label="${cards.length} 张保密卡牌">
+          <div class="river-secret-row">
+            ${cards.length
+              ? cards
+                  .slice(0, 5)
+                  .map(() => '<span class="river-secret-card" aria-hidden="true"><i>异</i></span>')
+                  .join('')
+              : '<div class="empty">牌河为空</div>'}
+          </div>
+          <p>信息保密 · 可在对战中通过其他公开效果查看</p>
+        </div>
         <div class="actions"><button class="btn" id="cancel">关闭</button></div>`;
+      this.normalizeModalChrome(box);
       box.querySelector<HTMLElement>('#cancel')!.onclick = () => {
         this.closeModal(overlay);
         this.render();
@@ -1272,17 +1825,31 @@ export class UI {
       return;
     }
     const ready = zone === 'river' ? st.resonReady : zone === 'grave' ? st.emberReady : [];
-    const free = zone === 'river' ? eng.freeResonance(p) : zone === 'grave' ? eng.freeEmber(p) : [];
+    // 对手牌河在当前视图中是隐藏实例；只扫描当前标签页，避免读取未知卡名。
+    const canActivateOwner = p === this.me;
+    const free =
+      canActivateOwner && (zone === 'river' || zone === 'grave')
+        ? zone === 'river'
+          ? eng.freeResonance(p)
+          : eng.freeEmber(p)
+        : [];
     // 启动式发动的时机 = 自己的出牌阶段（与 activateResonance / activateEmber 的判定一致）
     const canFree =
+      canActivateOwner &&
       st.phase === 'play' &&
       st.active === p &&
       !this.busy &&
       !this.pending &&
       !this.resonanceBlocking;
-    // 悬停里解释"为什么亮不出来"的两批
-    const blocked = new Map(eng.unavailableResonance(p).map((b) => [b.card, b.reason]));
-    const notDone = new Set(eng.unimplementedEmber(p).map((u) => u.card));
+    // 悬停里解释"为什么亮不出来"的两批，同样只扫描当前区域。
+    const blocked = new Map(
+      zone === 'river' && canActivateOwner
+        ? eng.unavailableResonance(p).map((b) => [b.card, b.reason])
+        : [],
+    );
+    const notDone = new Set(
+      zone === 'grave' && canActivateOwner ? eng.unimplementedEmber(p).map((u) => u.card) : [],
+    );
     const hint =
       zone === 'grave'
         ? '墓地是余烬弹药库：亮起的余烬卡可点「发动」（代价多为此牌除外）。'
@@ -1342,6 +1909,7 @@ export class UI {
         }
       </div>
       <div class="actions"><button class="btn" id="cancel">关闭</button></div>`;
+    this.normalizeModalChrome(box);
     box.querySelector<HTMLElement>('#cancel')!.onclick = () => {
       this.closeModal(overlay);
       this.render();
@@ -1464,21 +2032,28 @@ export class UI {
     );
   }
 
-  /** 落点是否在我方战场（装备/状态都打在自己这一侧） */
-  private inOwnField(x: number, y: number): boolean {
-    const el = document.elementFromPoint(x, y);
-    return !!el?.closest('.stage .field.own');
+  /** 向上越过半张卡高度后进入“松手打出”状态；拖回下方会撤销。 */
+  private updateDragArmed(clientY: number): void {
+    if (this.dragId == null || this.dragThreshold <= 0) return;
+    this.dragArmed = clientY <= this.dragStartY - this.dragThreshold;
+    this.root.querySelector('.duel')?.classList.toggle('drag-armed', this.dragArmed);
   }
 
-  private clearDropHighlight(): void {
-    this.root.querySelectorAll('.field.dragover').forEach((f) => f.classList.remove('dragover'));
+  private finishDragVisuals(): void {
+    this.dragId = null;
+    this.dragArmed = false;
+    this.dragThreshold = 0;
+    this.dragMoved = false;
+    this.root.querySelector('.duel')?.classList.remove('drag-armed');
+    this.root.querySelectorAll('.hand .card.dragging').forEach((x) => x.classList.remove('dragging'));
+    this.removeDragGhost();
   }
 
   private bindHandDrag(): void {
     const hand = this.root.querySelector<HTMLElement>('.hand');
     if (!hand) return;
 
-    /* ---------- 桌面：HTML5 DnD ---------- */
+    /* ---------- 桌面：HTML5 DnD；root 上的 dragover/drop 在构造器统一接收 ---------- */
     hand.querySelectorAll<HTMLElement>('.card[draggable="true"]').forEach((el) => {
       el.addEventListener('dragstart', (ev) => {
         const c = Number(el.dataset.card);
@@ -1487,12 +2062,14 @@ export class UI {
           return;
         }
         this.dragId = c;
+        this.dragStartY = ev.clientY;
+        this.dragThreshold = el.offsetHeight / 2;
+        this.dragArmed = false;
         this.closeCardDock();
         el.classList.add('dragging');
         ev.dataTransfer.effectAllowed = 'move';
         // Firefox 必须 setData 才会启动拖拽
         ev.dataTransfer.setData('text/plain', String(c));
-        // 拖拽影像用整张卡图；浏览器默认会拿 .card 元素，这里显式指定
         const img = el.querySelector<HTMLImageElement>('img.cimg');
         if (img) {
           try {
@@ -1502,42 +2079,8 @@ export class UI {
           }
         }
       });
-      el.addEventListener('dragend', () => {
-        this.dragId = null;
-        el.classList.remove('dragging');
-        this.clearDropHighlight();
-      });
+      el.addEventListener('dragend', () => this.finishDragVisuals());
     });
-
-    const stage = this.root.querySelector<HTMLElement>('.stage');
-    const ownField = this.root.querySelector<HTMLElement>('.field.own');
-    if (stage && ownField) {
-      // dragover 必须 preventDefault，否则 drop 事件不会触发
-      stage.addEventListener('dragover', (ev) => {
-        if (this.dragId == null) return;
-        const onOwn = this.inOwnField(ev.clientX, ev.clientY);
-        ev.preventDefault();
-        if (ev.dataTransfer) ev.dataTransfer.dropEffect = onOwn ? 'move' : 'none';
-        this.clearDropHighlight();
-        if (onOwn) ownField.classList.add('dragover');
-      });
-      stage.addEventListener('dragleave', (ev) => {
-        // 离开 stage（不是在子元素之间移动）才取消高亮
-        const rel = ev.relatedTarget as Node | null;
-        if (!rel || !stage.contains(rel)) this.clearDropHighlight();
-      });
-      stage.addEventListener('drop', (ev) => {
-        ev.preventDefault();
-        const c = this.dragId;
-        const onOwn = this.inOwnField(ev.clientX, ev.clientY);
-        this.dragId = null;
-        this.clearDropHighlight();
-        this.root.querySelectorAll('.hand .card.dragging').forEach((x) => x.classList.remove('dragging'));
-        if (c == null || !onOwn || !this.canDragCard(c)) return;
-        this.suppressClickUntil = performance.now() + 350;
-        void this.onPlay(c);
-      });
-    }
 
     /* ---------- 手机 / 触屏：Pointer 拖拽 ---------- */
     hand.querySelectorAll<HTMLElement>('.card').forEach((el) => {
@@ -1546,11 +2089,16 @@ export class UI {
         if (ev.pointerType === 'mouse') return;
         const c = Number(el.dataset.card);
         if (!Number.isInteger(c) || !this.canDragCard(c)) return;
-        this.pressStart = { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId, card: c };
+        this.pressStart = {
+          x: ev.clientX,
+          y: ev.clientY,
+          pointerId: ev.pointerId,
+          card: c,
+          height: el.offsetHeight / 2,
+        };
         this.dragMoved = false;
       });
     });
-    // 挂在 hand 上用捕获阶段统一处理（render 之前都有效）
     hand.addEventListener(
       'pointermove',
       (ev) => {
@@ -1565,9 +2113,10 @@ export class UI {
           }
           this.dragMoved = true;
           this.dragId = c;
+          this.dragStartY = start.y;
+          this.dragThreshold = start.height;
           this.closeCardDock();
-          const src = hand.querySelector<HTMLElement>(`.card[data-card="${c}"]`);
-          src?.classList.add('dragging');
+          hand.querySelector<HTMLElement>(`.card[data-card="${c}"]`)?.classList.add('dragging');
           this.ghostEl = this.makeDragGhost(c);
           document.body.appendChild(this.ghostEl);
           try {
@@ -1578,9 +2127,7 @@ export class UI {
         }
         ev.preventDefault();
         this.moveDragGhost(ev.clientX, ev.clientY);
-        const onOwn = this.inOwnField(ev.clientX, ev.clientY);
-        this.clearDropHighlight();
-        this.root.querySelector('.field.own')?.classList.toggle('dragover', onOwn);
+        this.updateDragArmed(ev.clientY);
       },
       { passive: false },
     );
@@ -1588,16 +2135,13 @@ export class UI {
       const start = this.pressStart;
       if (!start || ev.pointerId !== start.pointerId) return;
       this.pressStart = null;
-      if (!this.dragMoved) return; // 没拖过阈值 = 普通点按，交给 onclick
+      if (!this.dragMoved) return; // 没拖过 10px = 普通点按，交给 onclick
+      this.updateDragArmed(ev.clientY);
       const c = this.dragId;
-      const onOwn = !cancelled && this.inOwnField(ev.clientX, ev.clientY);
-      this.dragId = null;
-      this.dragMoved = false;
-      this.removeDragGhost();
-      this.clearDropHighlight();
-      this.root.querySelectorAll('.hand .card.dragging').forEach((x) => x.classList.remove('dragging'));
+      const play = !cancelled && this.dragArmed && c != null && this.canDragCard(c);
+      this.finishDragVisuals();
       this.suppressClickUntil = performance.now() + 400;
-      if (c != null && onOwn && this.canDragCard(c)) void this.onPlay(c);
+      if (play && c != null) void this.onPlay(c);
     };
     hand.addEventListener('pointerup', (ev) => finish(ev, false));
     hand.addEventListener('pointercancel', (ev) => finish(ev, true));
@@ -1614,8 +2158,9 @@ export class UI {
 
   private moveDragGhost(x: number, y: number): void {
     if (!this.ghostEl) return;
+    const lift = window.innerWidth <= 980 ? 62 : 86;
     this.ghostEl.style.left = `${x}px`;
-    this.ghostEl.style.top = `${y - 86}px`;
+    this.ghostEl.style.top = `${y - lift}px`;
   }
 
   private removeDragGhost(): void {
@@ -1640,6 +2185,87 @@ export class UI {
   }
 
   /** 点装备上的「发动」：主动技不是打出牌，不进连锁、不换区域 */
+  private juezhiCanConfirm(c: CardId): boolean {
+    if (this.st.name(c) !== '爵制' || !this.st.p[this.me].field.includes(c)) return false;
+    return canUseActive(this.st, this.me, c).ok && !this.busy && !this.pending && !this.resonanceBlocking;
+  }
+
+  private juezhiIsReady(c: CardId): boolean {
+    return this.juezhiCanConfirm(c);
+  }
+
+  private async confirmJuezhi(): Promise<void> {
+    const c = this.juezhiConfirm;
+    if (c == null || !this.juezhiCanConfirm(c)) {
+      this.juezhiConfirm = null;
+      this.render();
+      return;
+    }
+    this.juezhiConfirm = null;
+    await this.onActive(c);
+  }
+
+  /** 首帧后预载已知卡图；只处理视图里已公开/己方拥有的身份。 */
+  private prepareDuelPresentation(): void {
+    if (!this.artPreloadStarted) {
+      this.artPreloadStarted = true;
+      const st = this.st;
+      const me = this.me;
+      const own = st.p[me];
+      const known: string[] = [];
+      const add = (id: CardId): void => {
+        const c = st.cards[id];
+        if (c && c.defId >= 0) known.push(st.def(id).name);
+      };
+      // 起手与己方牌堆最优先；随后公开区域。
+      own.hand.forEach(add);
+      const openingNames = [...new Set(own.hand.map((c) => (c >= 0 && st.cards[c]?.defId >= 0 ? st.def(c).name : '')))];
+      this.openingArtReady = preloadCardArtQueue(openingNames, 5);
+      own.deck.forEach(add);
+      for (const c of st.cards) {
+        if (c.zone === 'field' || c.zone === 'grave' || c.zone === 'banished' || c.zone === 'chain') add(c.id);
+      }
+      void preloadCardArtQueue(known, 5).then(() => {
+        // 全卡池约数十 MB，仅在浏览器空闲时低速预热；失败不影响对局。
+        const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 1200));
+        idle(() => void preloadCardArtQueue(allCardArtNames(), 2), { timeout: 5000 });
+      });
+      for (const p of [0, 1] as PlayerId[]) {
+        const src = HERO_ART[st.p[p].hero]?.avatar;
+        if (src) {
+          const img = new Image();
+          img.src = src;
+        }
+      }
+    }
+    if (this.introPlayed || this.st.turn > 2) return;
+    this.introPlayed = true;
+    const st = this.st;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const el = document.createElement('div');
+    el.className = `duel-intro${reduce ? ' reduced' : ''}`;
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `
+      <div class="duel-intro-players">
+        <div class="duel-intro-side">${this.avatarHtml(0)}<b>${esc(this.sideName(0))}</b></div>
+        <div class="duel-intro-center"><span>DUEL</span><strong>对 决 开 始</strong><i></i></div>
+        <div class="duel-intro-side right">${this.avatarHtml(1)}<b>${esc(this.sideName(1))}</b></div>
+      </div>`;
+    document.body.appendChild(el);
+    const remove = (): void => el.remove();
+    if (reduce) {
+      window.setTimeout(remove, 900);
+      return;
+    }
+    const earliest = new Promise<void>((resolve) => window.setTimeout(resolve, 1350));
+    const timeout = new Promise<void>((resolve) => window.setTimeout(resolve, 2800));
+    void Promise.race([Promise.all([this.openingArtReady, earliest]), timeout]).then(() => {
+      if (!el.isConnected) return;
+      el.classList.add('leaving');
+      window.setTimeout(remove, 560);
+    });
+  }
+
   private async onActive(c: CardId): Promise<void> {
     if (this.busy || this.pending) return;
     if (this.resonanceBlocking) {
@@ -1673,20 +2299,89 @@ export class UI {
 
   private openModal(): { overlay: HTMLDivElement; box: HTMLDivElement } {
     this.modalOpen = true;
+    // 任何需要阅读/选择的全屏窗口出现时，立即收起纯装饰的开局标题。
+    document.querySelectorAll('.duel-intro').forEach((el) => el.remove());
     const overlay = document.createElement('div');
-    overlay.className = 'overlay';
+    overlay.className = 'overlay fullscreen-overlay';
     const box = document.createElement('div');
-    box.className = 'modal';
+    box.className = 'modal fullscreen-panel';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
     overlay.appendChild(box);
     document.body.appendChild(overlay);
+    document.body.classList.add('modal-open');
     return { overlay, box };
   }
 
   private closeModal(overlay: HTMLDivElement): void {
     overlay.remove();
     this.modalOpen = false;
-    // 弹窗被"隐藏"过时，恢复按钮也要一起收掉，别留一个孤零零的胶囊
+    if (!document.querySelector('.overlay, .rbover, .dkdetail, .deckwrap, .fs-confirm, .cardpeek.open')) {
+      document.body.classList.remove('modal-open');
+    }
+    // 兼容旧的“隐藏后恢复”入口；新全屏层不再生成游离胶囊。
     document.querySelectorAll('.modalrestore').forEach((el) => el.remove());
+  }
+
+  /** 把各业务面板的标题/说明/内容/操作归入统一全屏骨架；保留原有元素与选择器。 */
+  private normalizeModalChrome(box: HTMLElement): void {
+    if (box.querySelector('.fs-head')) return;
+    const firstHeading = box.querySelector(':scope > h3, :scope > .mhead h3');
+    const head = document.createElement('header');
+    head.className = 'fs-head';
+    const title = document.createElement('div');
+    title.className = 'fs-title';
+    const eyebrow = document.createElement('span');
+    eyebrow.className = 'fs-eyebrow';
+    eyebrow.textContent = 'KAPAI · 对局';
+    const h = document.createElement('h2');
+    h.textContent = firstHeading?.textContent?.trim() || '对局操作';
+    title.append(eyebrow, h);
+
+    const tools = document.createElement('div');
+    tools.className = 'fs-headtools';
+    const oldMhead = box.querySelector(':scope > .mhead');
+    const hide = oldMhead?.querySelector<HTMLElement>('#mhide');
+    if (hide) {
+      hide.classList.add('fs-hide');
+      hide.textContent = '收起面板';
+      tools.appendChild(hide);
+    }
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'fs-close';
+    close.setAttribute('aria-label', '关闭');
+    close.title = '关闭';
+    close.textContent = '✕';
+    const canClose = !!box.querySelector('#cancel, #peekclose, [data-close]');
+    if (canClose) {
+      close.onclick = () => box.querySelector<HTMLElement>('#cancel, [data-close]')?.click();
+    } else {
+      close.classList.add('is-locked');
+      close.disabled = true;
+      close.title = '请先完成当前选择';
+    }
+    tools.appendChild(close);
+    head.append(title, tools);
+    firstHeading?.remove();
+    oldMhead?.remove();
+
+    const optionCount = box.querySelectorAll('[data-i], [data-t]').length;
+    const complexBrowser = box.querySelector('.zgrid, .scryzone, .scryboard, .tablewrap');
+    if (optionCount > 0 && optionCount <= 4 && !complexBrowser) box.classList.add('decision-compact');
+
+    const body = document.createElement('div');
+    body.className = 'fs-body';
+    const footer = document.createElement('footer');
+    footer.className = 'fs-foot';
+    const children = [...box.childNodes];
+    for (const node of children) {
+      if (node instanceof HTMLElement && node.matches('.actions')) footer.appendChild(node);
+      else body.appendChild(node);
+    }
+    box.replaceChildren(head, body, footer);
+    if (!footer.childElementCount) footer.remove();
   }
 
   /** 连锁响应：不弹窗，改成手牌高亮 + 底部提示条 */
@@ -1782,6 +2477,7 @@ export class UI {
         }
         <div class="opts${isTier ? ' tieropts' : ''}">${ctx.options.map(optHtml).join('')}</div>
         ${!isTier && ctx.note ? `<div class="note">${esc(prettyTiers(ctx.note))}</div>` : ''}`;
+      this.normalizeModalChrome(box);
 
       let restore: HTMLButtonElement | null = null;
       const dropRestore = (): void => {
@@ -1791,14 +2487,14 @@ export class UI {
       const hide = box.querySelector<HTMLButtonElement>('#mhide');
       if (hide)
         hide.onclick = () => {
-          overlay.style.display = 'none';
+          overlay.classList.add('is-hidden');
           dropRestore();
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'modalrestore';
           b.textContent = hasUpgrade ? '显示升阶' : '显示取牌';
           b.onclick = () => {
-            overlay.style.display = '';
+            overlay.classList.remove('is-hidden');
             dropRestore();
           };
           document.body.appendChild(b);
@@ -1817,18 +2513,42 @@ export class UI {
     });
   }
 
+  private targetLabel(t: Target, fallback: string): string {
+    if (t.kind === 'hero') {
+      const ps = this.st?.p[t.player];
+      return `${this.sideName(t.player)} · 英雄${ps ? `　生命 ${ps.hp}${ps.armor ? ` + 护甲 ${ps.armor}` : ''}` : ''}`;
+    }
+    if (t.kind === 'equip' && t.card != null) {
+      const c = this.st?.cards[t.card];
+      if (c && c.defId >= 0) {
+        const owner = c.zoneOwner;
+        return `${owner == null ? '' : `${this.sideName(owner)} · `}${this.st?.name(t.card) ?? fallback}`;
+      }
+    }
+    return fallback.replace(/\bP([01])\b/g, (_, p) => this.sideName(Number(p) as PlayerId));
+  }
+
   private askTargetUI(p: PlayerId, ctx: TargetCtx): Promise<Target | null> {
     return new Promise((resolve) => {
       const { overlay, box } = this.openModal();
+      box.classList.add('target-dialog');
       box.innerHTML = `
         <h3>${this.sideName(p)} · ${esc(prettyTiers(ctx.title))}</h3>
-        <div class="sub">伤害与攻击都必须指定目标（R-01）</div>
+        <div class="sub">${ctx.damage != null ? `本次基础伤害 ${ctx.damage}，请指定承受目标` : '请选择本次行动的目标'}${ctx.optional ? '；也可以取消' : ''}</div>
         <div class="opts">
           ${ctx.targets
-            .map((t, i) => `<button class="opt" data-t="${i}">${esc(ctx.labels[i] ?? '')}</button>`)
+            .map((t, i) => {
+              const meta = t.kind === 'hero' ? '英雄' : t.kind === 'equip' ? '装备 / 场上卡牌' : '场上目标';
+              return `<button class="opt targetopt" data-t="${i}">
+                <span class="target-glyph" aria-hidden="true">${t.kind === 'hero' ? '将' : '牌'}</span>
+                <span class="target-copy"><b>${esc(this.targetLabel(t, ctx.labels[i] ?? ''))}</b><small>${meta}</small></span>
+                <span class="target-arrow" aria-hidden="true">›</span>
+              </button>`;
+            })
             .join('')}
         </div>
         ${ctx.optional ? `<div class="actions"><button class="btn" id="cancel">取消</button></div>` : ''}`;
+      this.normalizeModalChrome(box);
       box.querySelectorAll<HTMLElement>('[data-t]').forEach((el) => {
         el.onclick = () => {
           const i = Number(el.dataset.t);
@@ -1848,26 +2568,48 @@ export class UI {
   }
 
   private askPickUI(p: PlayerId, ctx: PickCtx): Promise<CardId[]> {
+    if (ctx.zones) return this.askSleevePickUI(p, ctx);
     return new Promise((resolve) => {
       const { overlay, box } = this.openModal();
+      box.classList.add('pick-dialog');
       const chosen = new Set<CardId>();
+      const pickOpt = (c: CardId, i: number): string => {
+        const inst = this.st.cards[c];
+        const known = !!inst && inst.defId >= 0;
+        const d = known ? this.st.def(c) : null;
+        const label = ctx.labels[i] ?? '';
+        const art = d
+          ? cardImgHtml(d.name, 'pick-thumb-img', false)
+          : '<span class="pick-thumb-seal" aria-hidden="true">?</span>';
+        const meta = d ? `${esc(d.type)} · ${d.tier} 阶` : '隐藏卡牌';
+        return `<button type="button" class="opt pickopt" data-i="${i}" aria-pressed="false">
+          <span class="pick-thumb">${art}</span>
+          <span class="pick-copy"><b>${esc(label)}</b><small>${meta}</small></span>
+          <span class="pick-check" aria-hidden="true"></span>
+        </button>`;
+      };
       box.innerHTML = `
         <h3>${this.sideName(p)} · ${esc(prettyTiers(ctx.title))}</h3>
-        <div class="sub">需选 ${ctx.min}${ctx.max !== ctx.min ? `~${ctx.max}` : ''} 张</div>
-        <div class="opts">
-          ${ctx.cards.map((c, i) => `<button class="opt" data-i="${i}">${esc(ctx.labels[i] ?? '')}</button>`).join('')}
+        <div class="sub">需选 ${ctx.min}${ctx.max !== ctx.min ? `~${ctx.max}` : ''} 张${ctx.optional ? '；也可以取消' : ''}</div>
+        <div class="opts pickopts">
+          ${ctx.cards.map(pickOpt).join('')}
         </div>
         <div class="actions">
+          <span class="pick-count" id="pickcount" aria-live="polite"></span>
           ${ctx.optional ? '<button class="btn" id="cancel">取消</button>' : ''}
           <button class="btn primary" id="ok" disabled>确定</button>
         </div>`;
+      this.normalizeModalChrome(box);
       const okBtn = box.querySelector<HTMLButtonElement>('#ok')!;
+      const count = box.querySelector<HTMLElement>('#pickcount')!;
       const update = () => {
         okBtn.disabled = chosen.size < ctx.min || chosen.size > ctx.max;
+        count.textContent = `已选 ${chosen.size} / ${ctx.min}${ctx.max !== ctx.min ? `–${ctx.max}` : ''}`;
         box.querySelectorAll<HTMLElement>('[data-i]').forEach((el) => {
           const i = Number(el.dataset.i);
-          el.style.borderColor = chosen.has(ctx.cards[i]) ? '#d8b26a' : '';
-          el.style.background = chosen.has(ctx.cards[i]) ? '#242936' : '';
+          const selected = chosen.has(ctx.cards[i]);
+          el.classList.toggle('selected', selected);
+          el.setAttribute('aria-pressed', String(selected));
         });
       };
       box.querySelectorAll<HTMLElement>('[data-i]').forEach((el) => {
@@ -1894,6 +2636,84 @@ export class UI {
     });
   }
 
+  /** 袖里乾坤：场上公开牌 + 手牌卡背；按 P0/P1 分别满足选择配额。 */
+  private askSleevePickUI(p: PlayerId, ctx: PickCtx): Promise<CardId[]> {
+    return new Promise((resolve) => {
+      const { overlay, box } = this.openModal();
+      box.classList.add('pick-dialog', 'sleeve-pick-dialog');
+      const chosen = new Set<CardId>();
+      const quota = ctx.zones!.quota;
+      const ownerOf = (c: CardId): PlayerId => this.st.cards[c]?.zoneOwner ?? 0;
+      const area = (title: string, cards: CardId[], isHand: boolean): string => `
+        <section class="sleeve-area${isHand ? ' hand-area' : ' field-area'}">
+          <h4>${title}<small>${isHand ? '卡背朝上 · 点击盲选' : '公开信息 · 点击选择'}</small></h4>
+          <div class="opts pickopts">
+            ${cards.map((c) => {
+              const inst = this.st.cards[c];
+              const known = !!inst && inst.defId >= 0 && !isHand;
+              const d = known ? this.st.def(c) : null;
+              const art = d
+                ? cardImgHtml(d.name, 'pick-thumb-img', false)
+                : '<span class="pick-thumb-seal sleeve-back" aria-hidden="true"></span>';
+              const side = ownerOf(c) === p ? '我方' : '对方';
+              const label = isHand
+                ? `${side} · 手牌（保密）`
+                : `${side} · ${d?.name ?? ctx.labels[ctx.cards.indexOf(c)] ?? '场上牌'}`;
+              const meta = d && !isHand ? `${esc(d.type)} · ${d.tier} 阶` : '卡背盲选';
+              return `<button type="button" class="opt pickopt sleeve-opt" data-sleeve="${c}" aria-pressed="false">
+                <span class="pick-thumb">${art}</span>
+                <span class="pick-copy"><b>${esc(label)}</b><small>${meta}</small></span>
+                <span class="pick-check" aria-hidden="true"></span>
+              </button>`;
+            }).join('')}
+          </div>
+        </section>`;
+      box.innerHTML = `
+        <h3>${this.sideName(p)} · ${esc(prettyTiers(ctx.title))}</h3>
+        <div class="sub">场上与手牌可混选；我方需选 ${quota[p]} 张，对方需选 ${quota[other(p)]} 张（聚神各 2 张）</div>
+        <div class="sleeve-groups">
+          ${area('场上 · 公开', ctx.zones!.field, false)}
+          ${area('手牌 · 卡背', ctx.zones!.hand, true)}
+        </div>
+        <div class="actions">
+          <span class="pick-count" id="pickcount" aria-live="polite"></span>
+          <button class="btn primary" id="ok" disabled>确定</button>
+        </div>`;
+      this.normalizeModalChrome(box);
+      const okBtn = box.querySelector<HTMLButtonElement>('#ok')!;
+      const count = box.querySelector<HTMLElement>('#pickcount')!;
+      const selectedBy = (q: PlayerId): number => [...chosen].filter((c) => ownerOf(c) === q).length;
+      const update = (): void => {
+        const a = selectedBy(0);
+        const b = selectedBy(1);
+        const valid = ([0, 1] as PlayerId[]).every((q) => selectedBy(q) === quota[q]);
+        okBtn.disabled = !valid;
+        count.textContent = `P0 ${a}/${quota[0]} · P1 ${b}/${quota[1]}（已选 ${chosen.size} 张）`;
+        box.querySelectorAll<HTMLElement>('[data-sleeve]').forEach((el) => {
+          const c = Number(el.dataset.sleeve);
+          const selected = chosen.has(c);
+          el.classList.toggle('selected', selected);
+          el.setAttribute('aria-pressed', String(selected));
+        });
+      };
+      box.querySelectorAll<HTMLElement>('[data-sleeve]').forEach((el) => {
+        el.onclick = () => {
+          const c = Number(el.dataset.sleeve);
+          const q = ownerOf(c);
+          if (chosen.has(c)) chosen.delete(c);
+          else if (selectedBy(q) < quota[q]) chosen.add(c);
+          update();
+        };
+      });
+      okBtn.onclick = () => {
+        this.closeModal(overlay);
+        resolve([...chosen]);
+        this.render();
+      };
+      update();
+    });
+  }
+
   /**
    * 占卜弹窗（wiki 7.8 / R-11）—— 三国杀「观星」式双行窗口。
    *
@@ -1907,6 +2727,7 @@ export class UI {
   private askScryUI(p: PlayerId, ctx: ScryCtx): Promise<ScryAnswer> {
     return new Promise((resolve) => {
       const { overlay, box } = this.openModal();
+      box.classList.add('scry-dialog');
       let top: CardId[] = [...ctx.cards]; // 牌顶行（按顺序）
       let bottom: CardId[] = []; // 牌底行
       const label = (c: CardId) => ctx.labels[ctx.cards.indexOf(c)] ?? '';
@@ -1945,6 +2766,7 @@ export class UI {
           ${zone(topTitle, top, 'top')}
           ${zone(botTitle, bottom, 'bottom')}
           <div class="actions"><button class="btn primary" id="ok">确定</button></div>`;
+        this.normalizeModalChrome(box);
         box.querySelectorAll<HTMLElement>('[data-move]').forEach((el) => {
           el.onclick = () => {
             const c = Number(el.dataset.move);
@@ -2015,7 +2837,7 @@ export class UI {
     } ≥ ${info.need} ${info.success ? '成功' : '失败'}`;
 
     el.append(die, text);
-    document.body.appendChild(el);
+    this.toastHost().appendChild(el);
 
     let tick = 0;
     const spin = window.setInterval(() => {

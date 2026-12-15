@@ -1,16 +1,18 @@
 /**
- * 入口。?room=CODE 走联机；否则进大厅（创建房间 / 加入房间 / 我的卡组）。
- *
- * 2026-10-22：同屏热座模式已删除（用户决定，减少双模式维护负担）——
- * 这一层从此只有"大厅"和"联机对局"两种状态。
+ * 入口。?room=CODE 走联机；否则进大厅（创建房间 / 加入房间 / 单人挑战 / 我的卡组）。
+ * 单人模式在同一页面内创建本地 GameSession，不建立 WebSocket。
  */
 import { UI } from './ui/app';
 import { NetClient } from './net/client';
+import { createLocalDuel } from './net/local';
+import { AIController } from './net/ai-controller';
 import { battleDeckCheck, battleDeckCode, importPresetDeck, openDeckManager } from './ui/decks';
 import { openRulebook } from './ui/rules';
-import { PRESETS } from './core/presets';
+import { PRESETS, presetById } from './core/presets';
 // 字段登记表也挂到全局：字段归属是设计者的数据，允许在控制台里临时补一条试效果
 import { FIELD_CARDS } from './core/fields';
+import { preloadCardArtQueue } from './ui/cardArt';
+import { decodeDeckCode, defOfId } from './core/deck';
 
 declare const process: undefined;
 
@@ -18,6 +20,42 @@ const params = new URLSearchParams(location.search);
 (window as unknown as Record<string, unknown>).kapaiFields = { FIELD_CARDS };
 
 const room = params.get('room');
+
+/** 进入大厅/房间前预热自己的卡组卡图；重复名称会由预载队列去重。 */
+function preloadOwnDeckArt(code: string): void {
+  const spec = decodeDeckCode(code);
+  if (!spec) return;
+  const names = [...spec.deck, ...spec.river].map((id) => defOfId(id)?.name ?? '');
+  void preloadCardArtQueue(names, 4);
+}
+preloadOwnDeckArt(battleDeckCode());
+
+/*
+ * 手机端只支持横屏（2026-12-04）。竖屏时保留当前页面与连接，只盖一层
+ * 旋转提示；旋转后由 CSS 自动撤掉。这里不尝试调用屏幕方向锁：
+ * iOS Safari 及普通浏览器不允许网页强制锁定方向。
+ */
+const orientationGate = document.createElement('div');
+orientationGate.className = 'orientation-gate';
+orientationGate.setAttribute('role', 'dialog');
+orientationGate.setAttribute('aria-modal', 'true');
+orientationGate.setAttribute('aria-label', '请横屏游玩');
+orientationGate.innerHTML = `
+  <div class="orientation-phone" aria-hidden="true"><i></i></div>
+  <h2>请旋转设备至横屏</h2>
+  <p>本作已取消竖屏布局，横屏后即可继续<br>对局与卡组编辑</p>`;
+document.body.appendChild(orientationGate);
+const syncOrientation = (): void => {
+  // 用视口宽高判断，兼容 iOS 地址栏收缩；桌面窄窗口不显示旋转提示。
+  const handheld = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  const portrait = handheld && window.innerHeight > window.innerWidth;
+  document.documentElement.classList.toggle('portrait-gated', portrait);
+  document.querySelector('#app')?.toggleAttribute('inert', portrait);
+  orientationGate.setAttribute('aria-hidden', String(!portrait));
+};
+window.addEventListener('resize', syncOrientation, { passive: true });
+window.addEventListener('orientationchange', () => window.setTimeout(syncOrientation, 120), { passive: true });
+syncOrientation();
 
 function genRoom(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -61,15 +99,44 @@ function bootNet(code: string): void {
   });
 }
 
+// ---------------------------------------------------------------- 单人挑战
+
+function bootSolo(): void {
+  const aiDeck = presetById('preset-burn');
+  if (!aiDeck?.code) {
+    document.getElementById('app')!.innerHTML = '<div style="padding:40px">AI 预设卡组不可用，请返回大厅。</div>';
+    return;
+  }
+  const seedBuf = new Uint32Array(1);
+  crypto.getRandomValues(seedBuf);
+  const duel = createLocalDuel(battleDeckCode(), aiDeck.code, seedBuf[0] || 1);
+  const ui = new UI();
+  (window as unknown as Record<string, unknown>).kapai = ui;
+  ui.bindNet(duel.human, { solo: true });
+  const ai = new AIController(duel, {
+    onThinking: (thinking) => ui.setAIThinking(thinking),
+  });
+  ui.onHome = () => {
+    ai.stop();
+    duel.stop();
+  };
+  window.addEventListener('pagehide', () => {
+    ai.stop();
+    duel.stop();
+  }, { once: true });
+  duel.start();
+}
+
 // ---------------------------------------------------------------- 大厅
 
 function goRoom(code: string): void {
   location.href = `${location.pathname}?room=${code}`;
 }
 
-/** 卡组就绪后真正进房间：已经在房间地址上就直接开局，否则跳过去 */
-function proceed(code: string, fromRoom: boolean): void {
-  if (fromRoom) bootNet(code);
+/** 卡组就绪后真正进入对局：单人直接开局；联机已在房间地址上则连接，否则跳转。 */
+function proceed(code: string, fromRoom: boolean, solo = false): void {
+  if (solo) bootSolo();
+  else if (fromRoom) bootNet(code);
   else goRoom(code);
 }
 
@@ -81,12 +148,12 @@ function proceed(code: string, fromRoom: boolean): void {
 let gateTimer = 0;
 let gateSig = '';
 
-function enterRoom(code: string, fromRoom: boolean): void {
+function enterRoom(code: string, fromRoom: boolean, solo = false): void {
   if (battleDeckCheck().ok) {
-    proceed(code, fromRoom);
+    proceed(code, fromRoom, solo);
     return;
   }
-  renderGate(code, fromRoom);
+  renderGate(code, fromRoom, solo);
   if (!gateTimer) {
     // 玩家在卡组管理器里补好卡组后关掉面板，这里把拦截页刷新成「可以进房间」
     gateTimer = window.setInterval(() => {
@@ -96,12 +163,12 @@ function enterRoom(code: string, fromRoom: boolean): void {
         gateTimer = 0;
         return;
       }
-      renderGate(code, fromRoom);
+      renderGate(code, fromRoom, solo);
     }, 700);
   }
 }
 
-function renderGate(code: string, fromRoom: boolean): void {
+function renderGate(code: string, fromRoom: boolean, solo = false): void {
   const app = document.getElementById('app')!;
   const chk = battleDeckCheck();
   const sig = `${chk.ok}|${chk.why}`;
@@ -117,23 +184,25 @@ function renderGate(code: string, fromRoom: boolean): void {
       <div class="lobbypanel gatepanel">
         <h1 class="lgtitle">${chk.ok ? '卡组就绪' : '先备一副卡组'}</h1>
         <div class="lgsub">${
-          chk.ok ? `对战卡组已通过校验，可以进入房间 ${code}` : '对战需要一副合法的对战卡组：牌堆 30 张 + 牌河 5 张，并绑定一位英雄'
+          chk.ok
+            ? (solo ? '对战卡组已通过校验，可以开始单人挑战' : `对战卡组已通过校验，可以进入房间 ${code}`)
+            : '对战需要一副合法的对战卡组：牌堆 30 张 + 牌河 5 张，并绑定一位英雄'
         }</div>
         <div class="gatemsg${chk.ok ? ' ok' : ''}">${chk.ok ? '✓ 已设为对战卡组' : `⚠ ${chk.why}`}</div>
         <div class="lgcol">
           ${
             chk.ok
-              ? `<button class="lgbtn primary" id="gatego">进入房间 ${code}</button>`
+              ? `<button class="lgbtn primary" id="gatego">${solo ? '开始单人挑战' : `进入房间 ${code}`}</button>`
               : `<button class="lgbtn primary" id="gatebuild">去构建卡组</button>
                  <div class="gatelabel">或者直接用一套预设卡组开局（导入后自动设为对战卡组）</div>
                  ${presets}`
           }
-          ${fromRoom ? '<button class="lgbtn" id="gateback">回大厅</button>' : ''}
+          ${fromRoom || solo ? '<button class="lgbtn" id="gateback">回大厅</button>' : ''}
         </div>
       </div>
     </div>`;
   const q = <T extends HTMLElement>(sel: string): T | null => app.querySelector<T>(sel);
-  q<HTMLButtonElement>('#gatego')?.addEventListener('click', () => proceed(code, fromRoom));
+  q<HTMLButtonElement>('#gatego')?.addEventListener('click', () => proceed(code, fromRoom, solo));
   q<HTMLButtonElement>('#gatebuild')?.addEventListener('click', () => openDeckManager());
   q<HTMLButtonElement>('#gateback')?.addEventListener('click', () => {
     window.clearInterval(gateTimer);
@@ -142,8 +211,10 @@ function renderGate(code: string, fromRoom: boolean): void {
   });
   app.querySelectorAll<HTMLButtonElement>('.gatepreset').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (importPresetDeck(btn.dataset.preset ?? '')) proceed(code, fromRoom);
-      else renderGate(code, fromRoom);
+      const preset = presetById(btn.dataset.preset ?? '');
+      if (preset?.code) preloadOwnDeckArt(preset.code);
+      if (importPresetDeck(btn.dataset.preset ?? '')) proceed(code, fromRoom, solo);
+      else renderGate(code, fromRoom, solo);
     });
   });
 }
@@ -157,6 +228,7 @@ function lobby(): void {
         <div class="lgsub">云海之上 · 论剑仙宫</div>
         <div class="lgcol">
           <button class="lgbtn primary" id="create">创建房间</button>
+          <button class="lgbtn solobtn" id="solo">单人挑战 · 玄机 AI</button>
           <div class="lgrow">
             <input id="code" class="lginput" placeholder="房间码（4 位）" maxlength="8" />
             <button class="lgbtn" id="join">加入</button>
@@ -167,6 +239,7 @@ function lobby(): void {
       </div>
     </div>`;
   app.querySelector<HTMLButtonElement>('#create')!.onclick = () => enterRoom(genRoom(), false);
+  app.querySelector<HTMLButtonElement>('#solo')!.onclick = () => enterRoom('', false, true);
   const join = () => {
     const v = app.querySelector<HTMLInputElement>('#code')!.value.trim().toUpperCase();
     if (v.length >= 3) enterRoom(v, false);

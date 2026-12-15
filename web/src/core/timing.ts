@@ -297,6 +297,25 @@ const isSpellLink = (st: GameState, last: ChainLink): boolean =>
 
 const isAttackLink = (last: ChainLink): boolean => last.payload.isAttack === true;
 
+/** 【无效无效】：对方发动的无效牌或破坏牌（含附带破坏的伤害牌）。 */
+export function isNegateOrDestroyLink(last: ChainLink): boolean {
+  return last.negateTarget != null || (last.effectKinds?.includes('destroy') ?? false);
+}
+
+const DESTROY_EFFECTS: ReadonlySet<string> = new Set([
+  '神风', '净化', '不可大意', '惊风刃', '造器鬼斧', '奇异飓风', '武装解除',
+  '风卷残云', '同花顺', '激流葬', '离烬不息·朝天阙', '下下签', '松上雪',
+  '潇湘水云', '妙手空空', '饮鸩', '百辟刀', '青行灯', '拒岭中', '定风珠',
+  '落宝金钱', '魔气腾腾', '命运预兆',
+]);
+
+export function effectKindsFor(name: string, negateTarget: number | null): ('negate' | 'destroy')[] {
+  const kinds: ('negate' | 'destroy')[] = [];
+  if (negateTarget != null) kinds.push('negate');
+  if (DESTROY_EFFECTS.has(name)) kinds.push('destroy');
+  return kinds;
+}
+
 /** 卡名 → 时机。表里没有的卡默认"随时可主动打出"。 */
 export const TIMING: Record<string, Timing> = {
   神风: {
@@ -307,7 +326,7 @@ export const TIMING: Record<string, Timing> = {
   无效无效: {
     proactive: false,
     why: '只能在对方发动「无效」或「破坏」效果时发动',
-    respond: (_st, _p, last) => last.negateTarget != null,
+    respond: (_st, _p, last) => isNegateOrDestroyLink(last),
   },
   卸力: {
     proactive: false,

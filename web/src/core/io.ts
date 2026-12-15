@@ -66,6 +66,8 @@ export interface TargetCtx {
   labels: string[];
   /** 是否允许放弃（可选目标） */
   optional: boolean;
+  /** 伤害类提问的本次基础伤害；仅供 AI 估算斩杀，UI 不依赖。 */
+  damage?: number;
 }
 
 export interface PickCtx {
@@ -76,6 +78,18 @@ export interface PickCtx {
   max: number;
   /** 是否允许放弃 */
   optional: boolean;
+  /**
+   * 袖里乾坤：按区域展示，同时按归属方分别限制选择数量。
+   * 数量是该方“场上 + 手牌”的合计，不是每个区域各需一次。
+   */
+  zones?: {
+    field: CardId[];
+    hand: CardId[];
+    quota: [number, number];
+    /** 服务器生成的候选牌区域归属，用于协议层校验双方配额。 */
+    owners?: Record<number, PlayerId>;
+    areaLabels?: [string, string];
+  };
 }
 
 export interface ChoiceCtx {

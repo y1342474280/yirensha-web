@@ -347,7 +347,7 @@ export const EMBER: Record<string, EmberDef> = {
       st.toBanished(self);
       st.say(`【余烬·朝社参】除外自身`);
       const pick = st.cards[self].chaoshePick;
-      if (pick != null && st.cards[pick].zone === 'banished') {
+      if (pick != null && st.cards[pick].zone === 'banished' && !st.cards[pick].permanentlyBanished) {
         st.place(pick, 'hand', p);
         st.say(`【余烬·朝社参】发动时选定的【${st.name(pick)}】加入手牌`);
       } else {

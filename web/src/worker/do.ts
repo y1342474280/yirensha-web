@@ -13,7 +13,7 @@
  * 可恢复的检查点机制。
  */
 
-import { GameSession } from '../net/session';
+import { GameSession, type Send } from '../net/session';
 import { ClientMsg, ServerMsg } from '../net/protocol';
 import type { SaveJSON } from '../core/serialize';
 import type { PlayerId } from '../core/types';
@@ -33,6 +33,8 @@ interface Conn {
   key: string;
   name: string;
   room: string;
+  /** 固定引用：会话解绑时用它确认当前座位仍属于这条连接。 */
+  send: Send;
 }
 
 function randomKey(): string {
@@ -179,7 +181,8 @@ export class GameDO {
 
   private handleWs(_request: Request, room: string): Response {
     const pair = new WebSocketPair();
-    const conn: Conn = { ws: pair[1], seat: null, key: '', name: '', room };
+    const conn: Conn = { ws: pair[1], seat: null, key: '', name: '', room, send: () => {} };
+    conn.send = (msg) => this.send(conn, msg);
     this.conns.add(conn);
     (pair[1] as WebSocketLike).accept();
     pair[1].addEventListener('message', (ev: MessageEvent) => {
@@ -191,16 +194,16 @@ export class GameDO {
       }
       void this.onClientMsg(conn, msg);
     });
-    pair[1].addEventListener('close', () => {
+    const cleanup = (): void => {
       this.conns.delete(conn);
       if (this.pending && this.pending.conn === conn) this.pending = null;
-      if (conn.seat != null && this.sess) this.sess.unbindSeat(conn.seat);
-    });
-    pair[1].addEventListener('error', () => {
-      this.conns.delete(conn);
-      if (this.pending && this.pending.conn === conn) this.pending = null;
-      if (conn.seat != null && this.sess) this.sess.unbindSeat(conn.seat);
-    });
+      // 与 bindSeat 时相同的发送器引用；旧 socket 关闭时不会匹配新连接。
+      if (conn.seat != null && this.sess) {
+        this.sess.unbindSeatIfCurrent(conn.seat, conn.send);
+      }
+    };
+    pair[1].addEventListener('close', cleanup);
+    pair[1].addEventListener('error', cleanup);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -333,8 +336,8 @@ export class GameDO {
           resumed: false,
           name: names[1],
         });
-        this.sess.bindSeat(0, keys[0], names[0], (m) => this.send(first.conn, m));
-        this.sess.bindSeat(1, keys[1], names[1], (m) => this.send(conn, m));
+        this.sess.bindSeat(0, keys[0], names[0], first.conn.send);
+        this.sess.bindSeat(1, keys[1], names[1], conn.send);
         return;
       }
     }
@@ -357,7 +360,7 @@ export class GameDO {
     conn.key = key;
     conn.name = name || sess.names[seat];
 
-    sess.bindSeat(seat, key, conn.name, (m) => this.send(conn, m));
+    sess.bindSeat(seat, key, conn.name, conn.send);
     void this.ctx.storage.put('meta', { keys: sess.keys, names: sess.names });
     this.send(conn, {
       type: 'welcome',

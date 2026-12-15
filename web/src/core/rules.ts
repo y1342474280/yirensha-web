@@ -18,7 +18,7 @@
 import { CARDS } from '../../data/cards';
 import { dealDamage, grantArmor, healPlayer } from './combat';
 import { banStatus, hasBanWaiver } from './bans';
-import { ACTIVES, EFFECTS, PREVENTS, TRIGGERS, recomputeAuras } from './effects';
+import { ACTIVES, EFFECTS, PREVENTS, TRIGGERS, damageTargets, resolveDamageTarget, recomputeAuras } from './effects';
 import { ongoingTurnEnd, ongoingTurnStart, rollFortune, scry } from './fortune';
 import { EngineIO, NullIO, ResonCtx as IoResonCtx, ResponseOption, hiddenHandLabels } from './io';
 import { checkRequirement } from './requires';
@@ -66,6 +66,7 @@ import {
   TimingPoint,
   canPlayProactive,
   canPlayReactive,
+  effectKindsFor,
   isLinkPoint,
   isMirrorPoint,
   isPhasePoint,
@@ -317,6 +318,7 @@ function canUseActive(st: GameState, p: PlayerId, card: CardId, src: string | nu
   if (c.zone !== "field" || c.controller !== p) return { ok: false, why: "不在你的装备区" };
   if (st.chain.length > 0) return { ok: false, why: "连锁结算中不能发动主动技" };
   if (st.phase !== "play") return { ok: false, why: "只能在主要阶段（出牌阶段）发动" };
+  if (st.p[p].noPlayTurn === st.turn) return { ok: false, why: "本回合跳过出牌阶段" };
   const names = st.fusionSources(card).filter((n: string) => ACTIVES[n] != null);
   if (names.length === 0) return { ok: false, why: "这张牌没有主动技" };
   const targets = src != null ? names.filter((n: string) => n === src) : names;
@@ -329,7 +331,7 @@ function canUseActive(st: GameState, p: PlayerId, card: CardId, src: string | nu
       continue;
     }
     const used = n === st.name(card) ? c.activeTurn : c.fusedActTurn[n];
-    if (used === st.turn) {
+    if (!def.repeatable && used === st.turn) {
       last = { ok: false, why: "本回合已经发动过（一回合一次）" };
       continue;
     }
@@ -438,6 +440,39 @@ function attackLimit(st: GameState, p: PlayerId) {
   const rage = st.fieldHas(p, "狂暴") ? 1 : 0;
   return base + st.p[p].attackLimitBonus + rage;
 }
+/** 无条件型共鸣的纯状态查询；客户端掩码视图也可安全调用。 */
+function freeResonanceCards(st: GameState, p: PlayerId): CardId[] {
+  const out: CardId[] = [];
+  for (const c of st.p[p].river) {
+    if (st.cards[c].zone !== "river") continue;
+    const def = RESONANCE[st.name(c)];
+    if (!def?.free) continue;
+    if (!resonanceTierOk(st, p, c)) continue;
+    if (def.unavailable?.(st)) continue;
+    if (def.when && !def.when(st, p, { actor: p })) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/** 无条件型余烬的纯状态查询；不创建 Engine，也不安装结算回调。 */
+function freeEmberCards(st: GameState, p: PlayerId): CardId[] {
+  const out: CardId[] = [];
+  for (const c of st.p[p].grave) {
+    if (st.cards[c].zone !== "grave") continue;
+    const def = EMBER[st.name(c)];
+    if (!def && st.cards[c].grantedEmber) {
+      out.push(c);
+      continue;
+    }
+    if (!def?.free) continue;
+    if (def.unavailable?.(st, p)) continue;
+    if (def.when && !def.when(st, p, { actor: p, detail: { card: c } })) continue;
+    out.push(c);
+  }
+  return out;
+}
+
 function attackTargets(st: GameState, p: PlayerId) {
   const opp = other(p);
   const targets: Target[] = [{ kind: "hero", player: opp }];
@@ -606,6 +641,20 @@ class Resonance {
     return def.prompt;
   }
 };
+/**
+ * 宣告时即需要单体伤害目标的牌。
+ * 不包含：自伤/反弹、全体或双方伤害、清场后才产生伤害、延迟伤害、
+ * 以及是否造成伤害需等结算才能确定的条件效果。
+ */
+const PRE_DECLARED_DAMAGE: ReadonlySet<string> = new Set([
+  '星陨', '惊风刃', '损魂烧命', '风卷残云', '卸甲强袭', '烬火燎原',
+  '狐火', '轻雷落', '浮光掠影', '斛量灾', '飞星传恨', '出千', '剔骨',
+  '馈赠', '饮民血', '以守为攻', '折光逆剑', '乌从欲', '枯荣乙木神光',
+  '焚心断念', '万法归流·恨江去', '香俱沉', '靖平敕', '炎龙纵',
+  '一瞬焚心·鹤冲天', '痛觉残留', '潇湘八剑', '拨素弦', '烬彩鎏金',
+  '代行世变·大灾星',
+]);
+
 export class Engine {
   /** 鲁班·开物②：本次法术临时吃到的武器攻击力加成（结算完撤掉） */
   pendingKaiwu: { p: PlayerId; bonus: number; weapon: string } | null = null;
@@ -721,18 +770,7 @@ export class Engine {
    * 两批都会让牌河亮起，但只有第二批能点。
    */
   freeResonance(p: PlayerId) {
-    const st = this.st;
-    const out = [];
-    for (const c of st.p[p].river) {
-      if (st.cards[c].zone !== "river") continue;
-      const def = RESONANCE[st.name(c)];
-      if (!def?.free) continue;
-      if (!resonanceTierOk(st, p, c)) continue;
-      if (def.unavailable?.(st)) continue;
-      if (def.when && !def.when(st, p, { actor: p })) continue;
-      out.push(c);
-    }
-    return out;
+    return freeResonanceCards(this.st, p);
   }
   /** 牌河里有哪些共鸣卡因为数据缺失而不可用，以及为什么（给 UI 悬停） */
   unavailableResonance(p: PlayerId) {
@@ -803,21 +841,7 @@ export class Engine {
    * 两批都让墓地亮起，但只有本函数返回的能点。
    */
   freeEmber(p: PlayerId) {
-    const st = this.st;
-    const out = [];
-    for (const c of st.p[p].grave) {
-      if (st.cards[c].zone !== "grave") continue;
-      const def = EMBER[st.name(c)];
-      if (!def && st.cards[c].grantedEmber) {
-        out.push(c);
-        continue;
-      }
-      if (!def?.free) continue;
-      if (def.unavailable?.(st, p)) continue;
-      if (def.when && !def.when(st, p, { actor: p, detail: { card: c } })) continue;
-      out.push(c);
-    }
-    return out;
+    return freeEmberCards(this.st, p);
   }
   /** 墓地亮起但效果还没实现的卡（给 UI 挂 ⚠，点下去明说） */
   unimplementedEmber(p: PlayerId) {
@@ -1167,6 +1191,7 @@ export class Engine {
     st.turn += 1;
     st.active = st.turn % 2 === 1 ? 0 : 1;
     const p = st.active;
+    st.turnsStarted[p] += 1;
     st.phase = "turnStart";
     st.priority = p;
     if (st.p[p].skipPlayTurn) {
@@ -1231,8 +1256,10 @@ export class Engine {
         if (st.cards[c].mutedTurns > 0) st.cards[c].mutedTurns -= 1;
       }
     }
-    st.p[p].stats.dmgTakenLast = st.p[p].stats.dmgTaken;
+    // dmgTakenLast 已在该玩家自己的回合结束时按 turnDmgTaken 冻结。
     st.p[p].stats.dmgTaken = 0;
+    // “本回合自己受到伤害”按当前回合分段，而不是按受害者自己的回合分段。
+    st.turnDmgTaken = [0, 0];
     st.p[p].stats.draws = 0;
     st.p[p].stats.lost = 0;
     st.p[p].stats.lostBy = newLostBy();
@@ -1244,9 +1271,10 @@ export class Engine {
     st.p[p].stats.spells = 0;
     st.scryCountThisTurn = [0, 0];
     for (const q2 of [0, 1] as PlayerId[]) {
-      for (const g of st.p[q2].grave) {
-        if (st.name(g) === "生死簿" && st.cards[g].counter > 0) {
-          st.cards[g].counter = 0;
+      // 装备在场上时也要清零；只扫墓地会让跨回合计数错误累计。
+      for (const c of [...st.p[q2].field, ...st.p[q2].grave]) {
+        if (st.name(c) === "生死簿" && st.cards[c].counter > 0) {
+          st.cards[c].counter = 0;
           st.say(`【生死簿】新回合开始，连续触发计数清零`);
         }
       }
@@ -1510,10 +1538,23 @@ export class Engine {
             st.say(`【${st.name(d.card)}】回合结束返回牌河`);
           }
         } else if (d.kind === "shuffleHand") {
-          for (const c of d.cards) {
-            const owner = st.rng.range(2) === 1 ? 1 : 0;
-            st.place(c, "hand", owner);
-            st.say(`【${st.name(c)}】随机返回 P${owner} 手中`);
+          const available = d.cards.filter((c) => st.cards[c].zone === "banished");
+          st.rng.shuffle(available);
+          const total = available.length;
+          // 旧存档无 counts 时按双方各半兼容；新记录使用本次各方被选数量。
+          const counts = d.counts ?? [Math.floor(total / 2), total - Math.floor(total / 2)];
+          let cursor = 0;
+          for (const q of [0, 1] as PlayerId[]) {
+            const n = Math.max(0, Math.min(counts[q], total - cursor));
+            for (const c of available.slice(cursor, cursor + n)) {
+              st.place(c, "hand", q);
+              st.say(`【袖里乾坤】混洗后返回 P${q} 手中（拥有者仍为 P${st.cards[c].owner}）`);
+            }
+            cursor += n;
+          }
+          // 数量字段异常时不能让剩余牌凭空留在除外区。
+          for (const c of available.slice(cursor)) {
+            st.place(c, "hand", st.cards[c].owner);
           }
         } else if (d.kind === "potReturn") {
           const held = [...st.cards[d.card].linked];
@@ -1574,6 +1615,23 @@ export class Engine {
     await this.resonance.flush();
     await this.flushEmber();
     await this.flushPoints();
+    // 按全局回合冻结“上个回合”的受伤量，供痛觉残留 reads；
+    // 不能等到受害者自己的下一次 beginTurn，否则施法者会晚一个完整回合读到。
+    st.p[p].stats.dmgTakenLast = st.turnDmgTaken[p] ?? 0;
+    // 我视我图·天下覆：当前自己的回合结束即计数；第 5 次立刻获胜。
+    if (st.gameOver == null && st.worldEndCount[p] >= 0) {
+      st.worldEndCount[p] += 1;
+      const n = st.worldEndCount[p];
+      if (n >= 5) {
+        st.worldEndCount[p] = 5;
+        st.gameOver = p;
+        st.say(`=== P${p} 的第 5 次自己的回合结束：【我视我图·天下覆】获得游戏胜利 ===`);
+        this.announceGameOver();
+      } else {
+        st.say(`【我视我图·天下覆】P${p} 的回合结束计数 ${n}/5`);
+      }
+      this.io.refresh();
+    }
   }
   // -------------------------------------------------------------- 出牌
   /**
@@ -1641,8 +1699,7 @@ export class Engine {
       st.lastPointCtx = { point: opts.window, ctx: opts.pointCtx ?? { actor: p } };
     }
     if (st.fieldHas(other(p), "脱煞胎")) {
-      st.p[p].vuln += 2;
-      st.say(`【脱煞胎】P${p} 使用牌 → 获得 2 点易伤（当前 ${st.p[p].vuln}）`);
+      st.grantVuln(p, 2, '脱煞胎');
     }
     if (cost.cost === 0) {
       if (st.hasKw(card, "瞬发")) st.p[p].instantUsedThisTurn = true;
@@ -1653,6 +1710,9 @@ export class Engine {
     const comboBeforePush = st.playedThisTurn.length > 0;
     if (p === st.active) st.playedThisTurn.push(name);
     st.comboBeforePush = comboBeforePush;
+    // R-46：最近三次打出的牌包含双方与回合外响应，保存实例等阶快照。
+    st.recentPlayed.push({ card, name, caster: p, turn: st.turn, tier: st.effectiveTier(card) });
+    if (st.recentPlayed.length > 12) st.recentPlayed.splice(0, st.recentPlayed.length - 12);
     if (cat === "spell") st.lastSpellBy[p] = { name, turn: st.turn };
     if (cat === "spell") st.p[p].stats.spells += 1;
     if (st.hasKw(card, "禁制")) {
@@ -1760,6 +1820,13 @@ export class Engine {
       "迟徘徊"
     ]);
     const negateAtPoint = opts?.window != null && NEGATE_BY_POINT.has(name) && st.chain.length > 0 ? st.chain[st.chain.length - 1].id : null;
+    let target = opts?.target ?? null;
+    if (target == null && PRE_DECLARED_DAMAGE.has(name)) {
+      const damagePreview = name === "星陨" ? 6 + st.cards[card].counter : undefined;
+      target = await resolveDamageTarget(st, this.io, p, null, `【${name}】选择伤害目标`, damagePreview);
+    }
+    // R-46：在本牌入栈/结算前冻结最近三次实际打出的牌（含双方）。
+    const recentBefore = st.recentPlayed.slice(0, -1).slice(-3).map((r) => ({ ...r }));
     const link: ChainLink = {
       id: st.nextLinkId++,
       caster: p,
@@ -1767,9 +1834,10 @@ export class Engine {
       name,
       speed: speedOf(st, card),
       negateTarget: negateAtPoint,
-      target: opts?.target ?? null,
+      effectKinds: effectKindsFor(name, negateAtPoint),
+      target,
       negated: false,
-      payload: { jushen, mode, chainDepth: 1, category: cat, placeTo }
+      payload: { jushen, mode, chainDepth: 1, category: cat, placeTo, recentBefore }
     };
     st.chain.push(link);
     st.say(`
@@ -1799,7 +1867,13 @@ P${p} 打出【${name}】${cost.cost === 0 ? `（${cost.reason}）` : ""}`);
    * 装备的记在 `cards[].activeTurn` 上。
    */
   async useHeroSkill(p: PlayerId, skill: string) {
-    return useHeroSkillImpl(this, p, skill);
+    const prevActor = this.st.effectActor;
+    this.st.effectActor = p;
+    try {
+      return await useHeroSkillImpl(this, p, skill);
+    } finally {
+      this.st.effectActor = prevActor;
+    }
   }
   /**
    * 发动装备的主动技（点卡）。
@@ -1839,8 +1913,10 @@ P${p} 打出【${name}】${cost.cost === 0 ? `（${cost.reason}）` : ""}`);
     if (def.cost?.energy != null) {
       st.p[p].energy -= def.cost.energy;
     }
-    if (src === st.name(card)) st.cards[card].activeTurn = st.turn;
-    else st.cards[card].fusedActTurn[src] = st.turn;
+    if (!def.repeatable) {
+      if (src === st.name(card)) st.cards[card].activeTurn = st.turn;
+      else st.cards[card].fusedActTurn[src] = st.turn;
+    }
     st.say(`
 P${p} 发动【${src}】主动技：${def.label}`);
     const backToTop = (c: CardId) => {
@@ -1864,7 +1940,13 @@ P${p} 发动【${src}】主动技：${def.label}`);
       return played;
     };
     const attackAs = (t: Target, extra: number) => this.attack(t, { attacker: p, free: true, extra });
-    await def.run({ st, io: this.io, p, card, castFree, attackAs });
+    const prevActor = st.effectActor;
+    st.effectActor = p;
+    try {
+      await def.run({ st, io: this.io, p, card, castFree, attackAs });
+    } finally {
+      st.effectActor = prevActor;
+    }
     await this.flushPoints();
     await this.resonance.flush();
     await this.flushEmber();
@@ -1996,7 +2078,13 @@ P${p} 发动【${src}】主动技：${def.label}`);
     st.say(`
 P${p} 发动【${src}】（触发式响应）：${def.label}`);
     this.io.refresh();
-    await def.run({ st, io: this.io, p, card, point, ctx });
+    const prevActor = st.effectActor;
+    st.effectActor = p;
+    try {
+      await def.run({ st, io: this.io, p, card, point, ctx });
+    } finally {
+      st.effectActor = prevActor;
+    }
     recomputeAuras(st);
     this.io.refresh();
     await this.flushPoints();
@@ -2441,10 +2529,13 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
         }
         if (self != null && def) {
           const detail = link.payload.resonDetail as ResonCtx["detail"] | undefined;
-          await def.run(st, link.caster, self, {
-            actor: link.caster,
-            detail
-          }, this.io);
+          const prevActor = st.effectActor;
+          st.effectActor = link.caster;
+          try {
+            await def.run(st, link.caster, self, { actor: link.caster, detail }, this.io);
+          } finally {
+            st.effectActor = prevActor;
+          }
         } else {
           st.say(`⚠共鸣效果未实现（占位）`);
         }
@@ -2462,10 +2553,13 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
         if (self != null && def) {
           st.emberCount += 1;
           const detail = link.payload.emberDetail as ResonCtx["detail"] | undefined;
-          await def.run(st, link.caster, self, {
-            actor: link.caster,
-            detail
-          }, this.io);
+          const prevActor = st.effectActor;
+          st.effectActor = link.caster;
+          try {
+            await def.run(st, link.caster, self, { actor: link.caster, detail }, this.io);
+          } finally {
+            st.effectActor = prevActor;
+          }
           if (st.fieldHas(link.caster, "靡毒")) {
             st.grantVuln(link.caster, 1, "余烬");
           }
@@ -2498,10 +2592,16 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
           }
         }
         if (fn && !rexueSkip) {
-          await fn({ st, io: this.io, link });
-          if (isSpellLink && st.fieldHas(link.caster, "热雪") && st.p[link.caster].rexueN === 1) {
-            st.say(`【热雪】第 1 张法术：效果触发两次 —— 再结算一次`);
+          const prevActor = st.effectActor;
+          st.effectActor = link.caster;
+          try {
             await fn({ st, io: this.io, link });
+            if (isSpellLink && st.fieldHas(link.caster, "热雪") && st.p[link.caster].rexueN === 1) {
+              st.say(`【热雪】第 1 张法术：效果触发两次 —— 再结算一次`);
+              await fn({ st, io: this.io, link });
+            }
+          } finally {
+            st.effectActor = prevActor;
           }
         } else if (ACTIVES[link.name]) {
           st.say(`【${link.name}】的主动技可以在场上发动（一回合一次）`);
@@ -2747,6 +2847,10 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     const p = opts?.attacker ?? st.active;
     const free = opts?.free === true;
     if (st.phase !== "play" || st.gameOver != null) return false;
+    if (!free && st.p[p].noPlayTurn === st.turn) {
+      st.say(`【神净讨魔】P${p} 本回合跳过出牌阶段，不能普通攻击`);
+      return false;
+    }
     if (st.fieldHas(p, "槐阴鬼")) {
       st.say("【槐阴鬼】P" + p + " 无法攻击");
       return false;
@@ -3048,15 +3152,26 @@ P${p} ${w != null ? `用【${st.name(w)}】` : `以【${st.p[p].hero}】本体`}
       }
     }
     if (wNames.includes("藏祸心") && res.dealt > 0) {
-      st.p[other(attacker)].vuln += res.dealt;
-      st.say(`【藏祸心】给对手 ${res.dealt} 点易伤`);
+      st.grantVuln(other(attacker), res.dealt, '藏祸心');
     }
     if (wNames.includes("万宝槌") && st.p[attacker].hand.length > 0) {
-      const hand = [...st.p[attacker].hand];
-      for (const c of hand) st.place(c, "deck", attacker);
-      st.rng.shuffle(st.p[attacker].deck);
-      st.draw(attacker, hand.length);
-      st.say(`【万宝槌】${hand.length} 张手牌洗入牌堆，抽等量`);
+      const handCount = st.p[attacker].hand.length;
+      const use = await this.io.askChoice(attacker, {
+        title: "【万宝槌】是否将所有手牌洗入牌堆并抽等量牌？",
+        options: [`洗入 ${handCount} 张并抽 ${handCount} 张`, "不发动"],
+      });
+      if (use === 0) {
+        const hand = [...st.p[attacker].hand];
+        // 拥有者不同的手牌按各自拥有者洗回，避免改变卡牌所有权。
+        for (const c of hand) st.place(c, "deck", st.cards[c].owner);
+        for (const q of [0, 1] as PlayerId[]) {
+          if (hand.some((c) => st.cards[c].owner === q)) st.rng.shuffle(st.p[q].deck);
+        }
+        st.draw(attacker, hand.length);
+        st.say(`【万宝槌】${hand.length} 张手牌洗入牌堆，抽等量`);
+      } else {
+        st.say("【万宝槌】选择不发动");
+      }
     }
     if (wNames.includes("赶山覆海法剑")) {
       const r = await scry(st, this.io, attacker, 1, { label: "赶山覆海法剑", reveal: true });
@@ -3118,6 +3233,8 @@ export {
   canPlayAtPoint,
   canUseActive,
   attackTargets,
+  freeResonanceCards,
+  freeEmberCards,
   canAttackOutOfTurn,
   yuanmanOf,
 };

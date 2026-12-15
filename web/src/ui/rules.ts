@@ -544,9 +544,10 @@ export function openRulebook(tab: 'rules' | 'terms' = 'rules'): void {
   }
 
   const overlay = document.createElement('div');
-  overlay.className = 'rbover';
+  overlay.className = 'rbover fs-overlay';
   overlay.innerHTML = html;
   document.body.appendChild(overlay);
+  document.body.classList.add('modal-open');
 
   const setTab = (t: 'rules' | 'terms'): void => {
     overlay.querySelectorAll<HTMLElement>('.rbtab').forEach((b) => {
@@ -618,6 +619,9 @@ export function openRulebook(tab: 'rules' | 'terms' = 'rules'): void {
   const close = (): void => {
     document.removeEventListener('keydown', onKey);
     overlay.remove();
+    if (!document.querySelector('.overlay, .dkdetail, .deckwrap, .fs-confirm, .cardpeek.open')) {
+      document.body.classList.remove('modal-open');
+    }
   };
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') close();

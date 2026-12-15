@@ -96,6 +96,8 @@ export interface ChainLink {
   speed: Speed;
   /** 要无效掉的连锁项 id */
   negateTarget: number | null;
+  /** 宣告时的效果类别：供【无效无效】判断“无效牌/破坏牌”，不从结算结果反推。 */
+  effectKinds?: ('negate' | 'destroy')[];
   /** R-01=B：伤害与攻击都要选目标 */
   target: Target | null;
   negated: boolean;
