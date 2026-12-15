@@ -7,6 +7,7 @@
  */
 
 import { dealDamage } from '../../combat';
+import { heroAtkBonus } from '../../heroMods';
 import { linkedDamageTarget } from '../../targeting';
 import { defineCard } from '../spec';
 
@@ -21,9 +22,13 @@ export const wuCongYu = defineCard({
     async run({ st, io, link }) {
       const p = link.caster;
       const w = st.weaponOf(p);
-      const atk = w != null ? st.cards[w].atk : st.p[p].baseAtk;
+      const weaponAtk = w != null ? st.cards[w].atk : 0;
+      const heroAtk = heroAtkBonus(st, p);
+      const atk = st.p[p].baseAtk + heroAtk + weaponAtk;
       const dmg = 3 + atk;
-      st.say(`【乌从欲】3 + 攻击力 ${atk} → ${dmg} 点伤害`);
+      st.say(
+        `【乌从欲】攻击力 = 基础 ${st.p[p].baseAtk}${heroAtk ? ` + 浴血 ${heroAtk}` : ''} + 武器 ${weaponAtk} = ${atk}；伤害 ${dmg}`,
+      );
       const t = await linkedDamageTarget(st, io, link);
       const res = await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
       const drawN = Math.floor(res.dealt / 5);

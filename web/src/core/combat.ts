@@ -10,6 +10,7 @@
  */
 
 import { EngineIO } from './io';
+import { isYuanman } from './cards/helpers';
 import { heroDamageCap, heroDamageMul, heroSpellBonus } from './heroMods';
 import { GameState } from './state';
 import { CardId, DmgKind, PlayerId, Target, ceilInt, other } from './types';
@@ -48,7 +49,7 @@ function fenGuangMod(st: GameState, attacker: PlayerId): number {
     ps.cardDmgInst = 0;
   }
   ps.cardDmgInst += 1;
-  const mult = isYuanmanOf(st, attacker) ? 2 : 1;
+  const mult = isYuanman(st, attacker) ? 2 : 1;
   if (ps.cardDmgInst === 1) return 2 * mult;
   if (ps.cardDmgInst === 2) return -2 * mult;
   return 0;
@@ -172,13 +173,6 @@ function hasOnField(st: GameState, p: PlayerId, name: string): boolean {
   return st.fieldHas(p, name);
 }
 
-/** 圆满：三类等阶全满 3 阶（计入临时提升，与 effects.isYuanman 同口径） */
-function isYuanmanOf(st: GameState, p: PlayerId): boolean {
-  const t = st.p[p].tiers;
-  const b = st.p[p].tierBoost;
-  return t.spell + b >= 3 && t.equip + b >= 3 && t.status + b >= 3;
-}
-
 /**
  * 场上光环对一次伤害的修正：加成 → 百分比（取整交给调用方）。
  *
@@ -240,7 +234,7 @@ function fieldDamageMods(
   }
   // 琉璃百褶裙：受到的伤害 -1，圆满改为 -3（下限 0）
   if (hasOnField(st, victim, '琉璃百褶裙')) {
-    const flat = isYuanmanOf(st, victim) ? 3 : 1;
+    const flat = isYuanman(st, victim) ? 3 : 1;
     v = Math.max(0, v - flat);
     st.say(`【琉璃百褶裙】受到伤害 -${flat} → ${v}`);
   }

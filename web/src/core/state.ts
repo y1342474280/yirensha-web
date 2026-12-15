@@ -848,23 +848,13 @@ export class GameState {
   xingchenUsedBy: [boolean, boolean] = [false, false];
 
   /**
-   * 【炎龙纵】连击判据快照（**回合玩家**口径）：playCard 在把本牌压入
-   * playedThisTurn **之前**记下"本轮此前是否出过牌"，resolveChain 算连锁速度
-   * 时读它（压栈后通用判据恒真）。
+   * 本回合**各玩家**打出的卡名（含非回合玩家的响应/反制）。
    *
-   * ⚠ 只反映回合玩家 —— 响应方要读 `comboBeforePushBy[p]`。
+   * 这是连击的唯一权威记录：`comboBefore` 类全局快照已删除，非回合玩家
+   * 不再误读回合玩家的出牌数。需要跨连锁冻结判据时，读出牌那一刻写入
+   * `link.payload.combo`（只冻结、不另记一份状态）。
    */
-  comboBeforePush: boolean = false;
-
-  /**
-   * **按玩家**的连击判据快照：本次出牌**之前**，该玩家本回合是否已打出过牌。
-   *
-   * 词条原文（docs/rules/词条与解释.md）：「连击 = 打出这张牌之前使用过其他
-   * 卡牌」—— 判的是**出牌者自己**。`playedThisTurn` 只记回合玩家，响应方
-   * 在对手回合里读到的会是对方的出牌数（正反两个方向都错，见
-   * docs/archive/审计报告_2026-12-02.md 同类缺陷）。
-   */
-  comboBeforePushBy: [boolean, boolean] = [false, false];
+  playedThisTurnBy: [string[], string[]] = [[], []];
 
   /**
    * 【心腹之患】引渡拦截的生效方（null = 没有生效中的心腹之患）。
@@ -872,13 +862,6 @@ export class GameState {
    * 不到期、不清除（除非将来有卡面写"移除"类效果）。
    */
   xinfuOwner: PlayerId | null = null;
-  /** 本回合回合玩家打出的卡（沿用旧口径；按玩家的记录见 `playedThisTurnBy`） */
-  playedThisTurn: string[] = [];
-  /**
-   * 本回合**各玩家**打出的卡名（含非回合玩家的响应/反制）。
-   * 回合开始清空；`comboBeforePushBy` 由它派生。
-   */
-  playedThisTurnBy: [string[], string[]] = [[], []];
 
   /**
    * 时点询问模式（三态，用户 2026-10-22 定稿）。

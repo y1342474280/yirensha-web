@@ -22,7 +22,7 @@ export const qingLeiLuo = defineCard({
       const p = link.caster;
       const t = await linkedDamageTarget(st, io, link);
       await dealDamage(st, io, p, t, 8, { kind: 'spell', source: link.card });
-      if (st.playedThisTurn.length > 1) {
+      if (link.payload.combo === true) {
         st.restoreEnergy(p, 1); // 恢复（截断）
         st.say(`【轻雷落】连击：恢复 1 点灵能 → ${st.p[p].energy}`);
       }

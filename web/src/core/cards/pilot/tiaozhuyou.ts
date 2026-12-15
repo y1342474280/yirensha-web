@@ -57,6 +57,18 @@ export const tiaoZhuYou = defineCard({
           st.say(`【调杼柚】【${st.name(a)}】与【${st.name(b)}】的位置不合法，本次不调换`);
           continue;
         }
+        // 武器槽同样要校验：本次两张都不留场时，场上不能还有第三把武器；
+        // 否则 placeToField 会顶掉原武器 —— 卡面要求"需合法"，不能借调换绕槽。
+        const remainingWeapons = st
+          .p[p]
+          .field.filter((c) => c !== a && c !== b && st.sub(c) === '武器').length;
+        const enteringWeapons = [a, b].filter(
+          (c, i) => st.sub(c) === '武器' && (i === 0 ? zb : za) === 'field',
+        ).length;
+        if (enteringWeapons > 0 && remainingWeapons > 0) {
+          st.say('【调杼柚】交换后武器槽冲突，本次不调换');
+          continue;
+        }
         // 两张都先视为离开场上，再检查交换后的宝具槽；否则满槽时会把刚换下的牌误算成占位。
         const remainingTreasures = st
           .p[p]

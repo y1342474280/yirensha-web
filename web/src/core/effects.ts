@@ -756,7 +756,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     st.say(`【编织命运】双方弃置所有手牌`);
     await scry(st, io, p, 5, { label: '编织命运（自己）' });
     await scry(st, io, p, 5, { label: '编织命运（对方）', owner: opp });
-    if (st.playedThisTurn.length > 1) {
+    if (link.payload.combo === true) {
       st.draw(p, 1);
       st.refillEnergy(p);
       st.say(`【编织命运】连击：抽 1 张并恢复所有灵能 → ${st.p[p].energy}`);
@@ -959,10 +959,10 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     const c = picked[0] ?? pool[0];
     st.place(c, 'hand', p);
     st.say(`【求神】【${st.name(c)}】加入手牌`);
-    // 连击 = 打出此牌之前用过其他牌。playedThisTurn 在结算前就已含本卡，
-    // 所以"之前还有别的牌"要数 > 1。
-    const need = st.playedThisTurn.length > 1 ? 2 : 4;
-    if (st.playedThisTurn.length > 1) st.say('【求神】连击：运势判定数字改为 2');
+    // 连击 = 打出此牌之前，出牌者自己本回合是否出过牌（playCard 已冻结进 payload）
+    const combo = link.payload.combo === true;
+    const need = combo ? 2 : 4;
+    if (combo) st.say('【求神】连击：运势判定数字改为 2');
     const fr = await rollFortune(st, io, p, need, { label: '求神' });
     if (fr.success && c != null) {
       st.cards[c].tempTierMod = -1;
@@ -990,7 +990,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
       const r = await rollFortune(st, io, p, 4, { label: '狂风刃卷' });
       if (!r.success) break;
     }
-    if (st.playedThisTurn.length > 1) {
+    if (link.payload.combo === true) {
       st.p[p].warTechDmg += 2;
       st.p[p].warTechFree = true;
       st.say('【狂风刃卷】连击：获得战技「本次攻击 +2，且不消耗攻击次数」');
@@ -1023,7 +1023,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
       st.say(`【长空危雀】运势 ≥4：再受 5 点伤害，恢复 ${heal} 点生命`);
     }
     // 连击：获得战技「攻击 +4」（挂到下一次攻击上，见 rules.resolveAttack）
-    if (st.playedThisTurn.length > 1) {
+    if (link.payload.combo === true) {
       st.p[p].warTechDmg += 4;
       st.say('【长空危雀】连击：获得战技「攻击 +4」');
     }
@@ -1326,7 +1326,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
       for (const c of gy) st.toBanished(c);
       st.say(`【激流葬】聚神：除外对方墓地 ${gy.length} 张牌`);
     }
-    if (st.playedThisTurn.length > 1) {
+    if (link.payload.combo === true) {
       const mine = [...st.p[p].field];
       let myTiers = 0;
       for (const c of mine) {
@@ -1595,7 +1595,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
   async 焚心断念({ st, io, link }) {
     const p = link.caster;
     const opp = other(p);
-    const ratio = st.playedThisTurn.length > 1 ? 0.4 : 0.3;
+    const ratio = link.payload.combo === true ? 0.4 : 0.3;
     if (ratio === 0.4) st.say('【焚心断念】连击：比例上升为 40%');
     const lost = Math.max(0, st.p[opp].maxHp - st.p[opp].hp);
     const dmg = 2 + Math.floor(lost * ratio);
@@ -2123,7 +2123,9 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
   /** 造成 12 点破甲伤害（连击时速度改为反制，见 speedOf） */
   async 炎龙纵({ st, io, link }) {
     const p = link.caster;
-    if (st.playedThisTurn.length > 1) st.say('【炎龙纵】连击：此牌按「反制」速度结算');
+    if (link.payload.combo === true) {
+      st.say('【炎龙纵】连击：此牌按「反制」速度结算');
+    }
     await dealDamage(st, io, p, await linkedDamageTarget(st, io, link), 12, {
       kind: 'spell',
       pierce: true,
@@ -2327,7 +2329,7 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
       st.cards[c].grantedEmber = true;
     }
     st.say(`【朝天阙】破坏自己 ${hand.length} 张手牌，为它们添加余烬「除外此牌，抽一张牌」`);
-    const combo = st.playedThisTurn.filter((n) => n !== '离烬不息·朝天阙').length > 0;
+    const combo = link.payload.combo === true;
     if (combo && hand.length > 0) {
       st.say(`【朝天阙】连击：对对方造成 ${hand.length}×2 点伤害`);
       await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, hand.length * 2), hand.length * 2, {
@@ -3773,7 +3775,7 @@ export const LEGACY_PREVENTS: Record<string, PreventDef> = {
       st.say(`【借力打力】免疫该攻击伤害，反击 ${ownAtk}+${foeAtk}=${dmg}`);
       await dealDamage(st, io, p, { kind: 'hero', player: other(p) }, dmg, {
         kind: 'attack',
-        trample: st.playedThisTurn.length > 0, // 连击：获得贯通
+        trample: st.playedThisTurnBy[p].some((n) => n !== st.name(card)), // 连击：获得贯通
         source: card,
       });
       return true;

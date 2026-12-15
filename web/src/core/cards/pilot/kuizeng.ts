@@ -1,5 +1,5 @@
 /**
- * 【馈赠】—— 法术 / 二阶。
+ * 【馈赠】—— 法术 / 一阶。
  *
  * 覆盖挂载点：main（含宣告即选伤害目标）。
  * 迁移前位置：`effects.ts` EFFECTS.馈赠 + `rules.ts` 的
@@ -25,7 +25,7 @@ export const kuiZeng = defineCard({
       const opp = other(p);
       st.draw(opp, 1);
       st.say('【馈赠】对方抽 1 张牌');
-      const trample = st.playedThisTurn.length > 1;
+      const trample = link.payload.combo === true;
       if (trample) st.say('【馈赠】连击：此伤害获得贯通');
       const t = await linkedDamageTarget(st, io, link);
       await dealDamage(st, io, p, t, 8, { kind: 'spell', trample, source: link.card });

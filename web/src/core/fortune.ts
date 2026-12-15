@@ -699,8 +699,8 @@ export async function ongoingTurnEnd(st: GameState, io: EngineIO): Promise<void>
   }
 
   // 不语钟：回合结束时若本回合没有打出手牌，恢复 5 点生命；
-  // 自己墓地没有牌的场合额外恢复 4 点（"没有打出手牌"读 playedThisTurn）
-  if (countOnField(st, p, '不语钟') > 0 && st.playedThisTurn.length === 0) {
+  // 自己墓地没有牌的场合额外恢复 4 点（"没有打出手牌"按 p 自己的出牌记录读）
+  if (countOnField(st, p, '不语钟') > 0 && st.playedThisTurnBy[p].length === 0) {
     healPlayer(st, p, 5);
     st.say('【不语钟】本回合没有打出手牌，恢复 5 点生命');
     if (st.p[p].grave.length === 0) {
@@ -762,7 +762,7 @@ export async function ongoingTurnEnd(st: GameState, io: EngineIO): Promise<void>
 
   // 【密云锢天】回合结束受「4 × 本回合使用牌数」伤害
   if (countOnField(st, p, '密云锢天') > 0) {
-    const n = st.playedThisTurn.length;
+    const n = st.playedThisTurnBy[p].length;
     if (n > 0) {
       await dealDamage(st, io, p, { kind: 'hero', player: p }, 4 * n, {
         kind: 'status',

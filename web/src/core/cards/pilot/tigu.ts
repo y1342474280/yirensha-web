@@ -22,7 +22,7 @@ export const tiGu = defineCard({
     async run({ st, io, link }) {
       const p = link.caster;
       let dmg = 5;
-      if (st.playedThisTurn.length > 1) {
+      if (link.payload.combo === true) {
         dmg += 2;
         st.say('【剔骨】连击：伤害 +2');
       }

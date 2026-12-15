@@ -18,6 +18,7 @@
 import { CARDS } from '../../data/cards';
 import { dealDamage, grantArmor, healPlayer } from './combat';
 import { invokeAttackPassives, moduleDamagePreview, modulePreDeclaredDamage } from './cards/hooks';
+import { isYuanman } from './cards/helpers';
 import { banStatus, hasBanWaiver } from './bans';
 import { ACTIVES, EFFECTS, PREVENTS, TRIGGERS, damageTargets, resolveDamageTarget, recomputeAuras } from './effects';
 import { ongoingTurnEnd, ongoingTurnStart, rollFortune, scry } from './fortune';
@@ -154,6 +155,8 @@ interface ChainPayload extends Record<string, unknown> {
   chainDepth?: number;
   category?: Category;
   jushen?: boolean;
+  /** 出牌时冻结的连击判据：出牌者自己本回合此前是否出过牌 */
+  combo?: boolean;
   mode?: string;
   placeTo?: PlayerId;
   isResonance?: boolean;
@@ -184,14 +187,10 @@ function cardIdOf(value: unknown): CardId | undefined {
 
 const CATEGORY_CN: Record<Category, string> = { spell: "法术", equip: "装备", status: "状态" };
 const CATEGORIES: Category[] = ["spell", "equip", "status"];
-function yuanmanOf(st: GameState, p: PlayerId) {
-  const ps = st.p[p];
-  return ps.tiers.spell + ps.tierBoost >= 3 && ps.tiers.equip + ps.tierBoost >= 3 && ps.tiers.status + ps.tierBoost >= 3;
-}
-function speedOf(st: GameState, card: CardId): Speed {
-  if (st.name(card) === "炎龙纵" && st.playedThisTurn.length > 0) return 3;
-  if (st.name(card) === "潇湘八剑" && st.p[st.cards[card].owner].hp <= 10) return 3;
-  if (st.name(card) === "潇湘水云" && st.p[st.cards[card].owner].hp <= 10) return 3;
+function speedOf(st: GameState, card: CardId, player: PlayerId = st.cards[card].owner): Speed {
+  if (st.name(card) === "炎龙纵" && st.playedThisTurnBy[player].length > 0) return 3;
+  if (st.name(card) === "潇湘八剑" && st.p[player].hp <= 10) return 3;
+  if (st.name(card) === "潇湘水云" && st.p[player].hp <= 10) return 3;
   const sub = st.sub(card);
   if (sub === "速攻") return 2;
   if (sub === "反制") return 3;
@@ -1259,7 +1258,6 @@ export class Engine {
     st.p[p].attackLimitBonus = 0;
     st.p[p].lastwordUsedThisTurn = false;
     st.p[p].instantUsedThisTurn = false;
-    st.playedThisTurn = [];
     st.playedThisTurnBy = [[], []];
     st.gravedThisTurn = 0;
     for (const q2 of [0, 1] as PlayerId[]) {
@@ -1718,16 +1716,14 @@ export class Engine {
     }
     const name = st.name(card);
     const cat = st.category(card);
-    const comboBeforePush = st.playedThisTurn.length > 0;
     /*
-     * 按玩家的连击判据：词条是「打出这张牌之前使用过其他卡牌」，判的是出牌者
-     * 自己。`playedThisTurn` 只记回合玩家，响应方在对手回合里会读到对方的
-     * 出牌数 —— 所以另记一份"各玩家本回合出过的牌"，快照也在压栈前取。
+     * 连击的唯一权威记录是 playedThisTurnBy[p]（按出牌者分桶）。这里在压栈前
+     * 取快照并冻结进 link.payload.combo：连锁里可能还有后续出牌，结算时再读
+     * 状态会读到别人的/更晚的牌。全局 comboBefore* 快照已删除。
      */
-    st.comboBeforePushBy[p] = st.playedThisTurnBy[p].length > 0;
+    const combo = st.playedThisTurnBy[p].length > 0;
+    const speed = speedOf(st, card, p);
     st.playedThisTurnBy[p].push(name);
-    if (p === st.active) st.playedThisTurn.push(name);
-    st.comboBeforePush = comboBeforePush;
     // R-46：最近三次打出的牌包含双方与回合外响应，保存实例等阶快照。
     st.recentPlayed.push({ card, name, caster: p, turn: st.turn, tier: st.effectiveTier(card) });
     if (st.recentPlayed.length > 12) st.recentPlayed.splice(0, st.recentPlayed.length - 12);
@@ -1850,12 +1846,12 @@ export class Engine {
       caster: p,
       card,
       name,
-      speed: speedOf(st, card),
+      speed,
       negateTarget: negateAtPoint,
       effectKinds: effectKindsFor(name, negateAtPoint),
       target,
       negated: false,
-      payload: { jushen, mode, chainDepth: 1, category: cat, placeTo, recentBefore }
+      payload: { jushen, mode, combo, chainDepth: 1, category: cat, placeTo, recentBefore }
     };
     st.chain.push(link);
     st.say(`
@@ -2470,13 +2466,16 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     }
     const nm = st.name(card);
     let negateTarget = null;
-    let speed = speedOf(st, card);
-    if (nm === "炎龙纵") speed = st.comboBeforePush ? 3 : 2;
+    let speed = speedOf(st, card, responder);
+    if (nm === "炎龙纵") speed = st.playedThisTurnBy[responder].length > 0 ? 3 : 2;
     const payload: ChainPayload = {
       chainDepth: st.chain.length + 1,
       category: st.category(card),
+      combo: st.playedThisTurnBy[responder].length > 0,
       jushen
     };
+    // 响应出牌也算"出牌者自己本回合此前出过牌"；共鸣/余烬发动不算使用牌。
+    if (!fromRiver && !emberRespond) st.playedThisTurnBy[responder].push(nm);
     if (fromRiver) {
       negateTarget = last.id;
       speed = 1;
@@ -2660,7 +2659,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
       const def2 = PREVENTS[st.name(c2)];
       if (!def2 || def2.field) continue;
       if (def2.usable && !def2.usable(st, victim, c2, amount, opts, attacker).ok) continue;
-      const freeByYuanman = st.name(c2) === "乘风起" && yuanmanOf(st, victim);
+      const freeByYuanman = st.name(c2) === "乘风起" && isYuanman(st, victim);
       if (!def2.free && !freeByYuanman && st.p[victim].energy < costOf(st, victim, c2).cost) continue;
       seen.add(c2);
       pool.push(c2);
@@ -2689,7 +2688,7 @@ P${p} 发动【${src}】（触发式响应）：${def.label}`);
     if (c == null) return false;
     const def = PREVENTS[st.name(c)];
     if (!def) return false;
-    const yuanmanFree = st.name(c) === "乘风起" && yuanmanOf(st, victim);
+    const yuanmanFree = st.name(c) === "乘风起" && isYuanman(st, victim);
     const fromHand = st.cards[c].zone === "hand";
     if (def.once) st.cards[c].triggerTurn = st.turn;
     let jushen = false;
@@ -3255,5 +3254,5 @@ export {
   freeResonanceCards,
   freeEmberCards,
   canAttackOutOfTurn,
-  yuanmanOf,
+  isYuanman as yuanmanOf,
 };

@@ -1889,7 +1889,7 @@ console.log('\n【字段 · 判定规则 = 卡名含该字（设计者确认）�
   const { CARDS } = await import('../data/cards');
   const allNames = CARDS.map((c) => c.name);
 
-  eq('只有三个字段', FIELDS.sort().join(','), '无效,毒,风');
+  eq('只有四个字段', FIELDS.sort().join(','), '无效,易伤,毒,风');
   eq('【风】字段 = 所有卡名含"风"的卡', cardsWithField(allNames, '风').length,
     allNames.filter((n) => n.includes('风')).length);
   ok('神风带【风】字段', hasField('神风', '风'));
@@ -1899,6 +1899,9 @@ console.log('\n【字段 · 判定规则 = 卡名含该字（设计者确认）�
   ok('星陨不带【毒】字段', !hasField('星陨', '毒'));
   ok('无效无效带【无效】字段', hasField('无效无效', '无效'));
   ok('神风不带【无效】字段', !hasField('神风', '无效'));
+  // 【易伤】不是卡名派生字段，走显式卡名表；不能拿全文含"易伤"判。
+  ok('南疆毒囊带【易伤】字段（卡名表）', hasField('南疆毒囊', '易伤'));
+  ok('地巫祝不带【易伤】字段（虽然卡面写着易伤）', !hasField('地巫祝', '易伤'));
 
   // 派生规则的一个已知后果：名字里两个字都有的卡带两个字段
   ok('【毒风冲灾宝杵】同时带【风】和【毒】', hasField('毒风冲灾宝杵', '风') && hasField('毒风冲灾宝杵', '毒'));
@@ -3856,10 +3859,10 @@ console.log('\n【第二十二轮 · 通用伤害批】');
   }
   {
     /*
-     * 非回合玩家响应的连击判据（原 bug：读 `playedThisTurn.length > 1` 或
-     * `comboBeforePush`，两者都只记**回合玩家**，响应方被对手的出牌数决定
-     * 是否连击）。词条原文：「连击 = 打出这张牌之前使用过其他卡牌」，
-     * 判的是出牌者自己 → 现在读按玩家的 `comboBeforePushBy[p]`。
+     * 非回合玩家响应的连击判据（原 bug：读 `playedThisTurn.length > 1`，
+     * 只记**回合玩家**，响应方被对手的出牌数决定是否连击）。词条原文：
+     * 「连击 = 打出这张牌之前使用过其他卡牌」，判的是出牌者自己 →
+     * 权威记录是 `playedThisTurnBy[p]`，出牌时冻结进 `link.payload.combo`。
      *
      * 反例：本回合只有对手出过牌，响应方自己没出过 → 不连击、照常吃 5 伤。
      */
@@ -4778,7 +4781,7 @@ console.log('\n【第二十三轮 · 法术批】');
     const { eng } = fresh();
     const [y] = give(eng, 0, '炎龙纵');
     eq('炎龙纵：单张时速度 2（速攻）', speedOf(eng.st, y), 2);
-    eng.st.playedThisTurn.push('炎龙纵');
+    eng.st.playedThisTurnBy[0].push('炎龙纵');
     eq('炎龙纵：连击时速度 3（反制）', speedOf(eng.st, y), 3);
   }
 }
@@ -6974,9 +6977,9 @@ console.log('\n【第三十四轮 · 月下美人/帝观元/心腹之患/霞羽�
   // 朝天阙：破坏手牌挂通用余烬 + 连击伤害；点墓地余烬 = 除外抽 1
   const { eng } = fresh();
   const st = eng.st;
-  give(eng, 0, '星陨', 2);
+  const [x] = give(eng, 0, '星陨', 2);
   const [ctq] = give(eng, 0, '离烬不息·朝天阙');
-  st.playedThisTurn.push('星陨'); // 造连击
+  st.playedThisTurnBy[0].push('星陨'); // 造连击
   st.p[0].energy = 9;
   const h0 = st.p[0].hand.length;
   await eng.playCard(ctq);
@@ -8752,6 +8755,123 @@ console.log('\n【P1 · 卡面完整性清单】');
     ok(`试点卡【${m.name}】不在任何 LEGACY_* 表里`, hits.length === 0, hits.join('、'));
   }
 }
+
+console.log('\n【P1 · 第三批卡面审计修复】');
+{
+  // 乌从欲：攻击力必须是 基础 + 浴血 + 武器，不能只取武器。
+  {
+    const { eng } = fresh();
+    eng.st.p[0].energy = 9;
+    const [u] = give(eng, 0, '乌从欲');
+    await eng.playCard(u);
+    eq('乌从欲：无武器时 3 + 基础 3 = 6 伤害', eng.st.p[1].hp, 34);
+  }
+  {
+    const { eng } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].baseAtk = 3;
+    const [w] = give(eng, 0, '无名剑');
+    eng.st.placeToField(w, 0);
+    const [u] = give(eng, 0, '乌从欲');
+    await eng.playCard(u);
+    eq('乌从欲：基础 3 + 无名剑 5 = 攻击力 8 → 11 伤害', eng.st.p[1].hp, 29);
+  }
+
+  // 地巫祝：满血方的溢出治疗转成等量易伤（不能只看战报）。
+  {
+    const { eng } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].hp = 30;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    const [x] = give(eng, 0, '地巫祝');
+    await eng.playCard(x);
+    eq('地巫祝：P0 回 6', eng.st.p[0].hp, 36);
+    eq('地巫祝：P1 满血溢出 6 → 易伤 6', eng.st.p[1].vuln, 6);
+  }
+
+  // 调杼柚：手牌武器 ↔ 场上状态，场上已有第三把武器时必须拒绝。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].tiers = { spell: 3, equip: 0, status: 0 };
+    const [oldW] = give(eng, 0, '无名剑');
+    eng.st.placeToField(oldW, 0);
+    const status = mint(eng, 0, '万毒菱华');
+    eng.st.placeToField(status, 0);
+    const [newW] = give(eng, 0, '剖心匕');
+    io.picks.push([newW, status]);
+    const [x] = give(eng, 0, '调杼柚');
+    await eng.playCard(x);
+    ok(
+      '调杼柚：武器槽冲突时拒绝调换',
+      eng.st.cards[oldW].zone === 'field' &&
+        eng.st.cards[status].zone === 'field' &&
+        eng.st.cards[newW].zone === 'hand',
+    );
+    ok('调杼柚：拒绝原因写进战报', eng.st.log.some((l) => l.includes('武器槽冲突')));
+  }
+
+  // 帝观元：暗置分支与非暗置分支都要有行为断言。
+  for (const idx of [0, 1]) {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    give(eng, 0, '星陨', 2);
+    const [oppCard] = give(eng, 1, '激发');
+    io.picks.push([oppCard]);
+    io.choices.push(idx);
+    const [x] = give(eng, 0, '正始两仪·帝观元');
+    await eng.playCard(x);
+    eq(
+      idx === 0 ? '帝观元：选暗置 → 只获得暗置的 1 张' : '帝观元：选未暗置 → 获得其余 2 张',
+      eng.st.p[0].hand.length,
+      idx === 0 ? 1 : 2,
+    );
+  }
+}
+
+  // 连击按「出牌者自己」计：P0 出过牌，不应让回合外的 P1 也吃到连击。
+  {
+    const { eng } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[1].energy = 9;
+    const [x] = give(eng, 0, '星陨');
+    await eng.playCard(x);
+    eng.st.active = 1;
+    eng.st.phase = 'play';
+    const [t] = give(eng, 1, '轻雷落');
+    await eng.playCard(t);
+    eq('连击不跨玩家：P1 本回合没出过牌 → 轻雷落不恢复灵能', eng.st.p[1].energy, 8);
+  }
+
+  // 分岔路口·圆满：逐张询问不同类型，不能先选同类型再静默丢弃。
+  {
+    const { eng } = fresh();
+    eng.st.p[0].energy = 9;
+    for (const n of ['星陨', '无名剑', '万毒菱华']) {
+      const c = mint(eng, 0, n);
+      eng.st.place(c, 'deck', 0, { top: true });
+    }
+    const [x] = give(eng, 0, '分岔路口');
+    await eng.playCard(x);
+    const types = new Set(eng.st.p[0].hand.map((c) => eng.st.category(c)));
+    eq('分岔路口·圆满：最多 3 张且各不相同', eng.st.p[0].hand.length, 3);
+    eq('分岔路口·圆满：三种类型都不同', types.size, 3);
+  }
+
+  // 鹤冲天：dur=0 的状态不移入、不参与加伤；实际留场数才加伤。
+  {
+    const { eng } = fresh();
+    eng.st.p[0].energy = 9;
+    const dead = mint(eng, 0, '万毒菱华');
+    eng.st.cards[dead].dur = 0;
+    eng.st.toGrave(dead);
+    const live = mint(eng, 0, '藏祸心');
+    eng.st.toGrave(live);
+    const [x] = give(eng, 0, '一瞬焚心·鹤冲天');
+    await eng.playCard(x);
+    eq('鹤冲天：dur=0 的状态没被移上场', eng.st.cards[dead].zone, 'grave');
+    eq('鹤冲天：只有实际留场的 1 张参与加伤', eng.st.p[1].hp, 40 - (3 + 1));
+  }
 
 console.log('\n【P1 · 试点卡行为逐字段对照】');
 {

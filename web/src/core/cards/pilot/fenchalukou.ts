@@ -28,22 +28,25 @@ export const fenChaLuKou = defineCard({
         return;
       }
       if (isYuanman(st, p)) {
-        const picked = await io.askPick(p, {
-          title: '【分岔路口·圆满】选最多 3 张不同类型的牌加入手牌',
-          cards: [...pool],
-          labels: pool.map((c) => st.name(c)),
-          min: 1,
-          max: 3,
-          optional: false,
-        });
-        // 只收不同类型的：重复类型跳过（不是报错——卡面说的是"最多3张不同类型"）
         const seen = new Set<string>();
         const chosen: CardId[] = [];
-        for (const c of picked) {
-          const t = st.category(c);
-          if (seen.has(t)) continue;
-          seen.add(t);
+        const remaining = [...pool];
+        while (chosen.length < 3) {
+          const options = remaining.filter((c) => !seen.has(st.category(c)));
+          if (options.length === 0) break;
+          const picked = await io.askPick(p, {
+            title: `【分岔路口·圆满】选第 ${chosen.length + 1} 张不同类型的牌加入手牌（最多 3 张）`,
+            cards: options,
+            labels: options.map((c) => st.name(c)),
+            min: 1,
+            max: 1,
+            optional: chosen.length > 0,
+          });
+          const c = picked[0];
+          if (c == null) break;
           chosen.push(c);
+          seen.add(st.category(c));
+          remaining.splice(remaining.indexOf(c), 1);
         }
         for (const c of chosen) st.place(c, 'hand', p);
         st.say(`【分岔路口·圆满】${chosen.length} 张不同类型的牌加入手牌`);

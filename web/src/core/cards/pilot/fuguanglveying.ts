@@ -1,5 +1,5 @@
 /**
- * 【浮光掠影】—— 法术 / 一阶。
+ * 【浮光掠影】—— 法术 / 二阶。
  *
  * 覆盖挂载点：main（含宣告即选伤害目标）。
  * 迁移前位置：`effects.ts` EFFECTS.浮光掠影 + `rules.ts` 的
@@ -24,7 +24,7 @@ export const fuGuangLveYing = defineCard({
       st.draw(p, 1);
       const t = await linkedDamageTarget(st, io, link, 5);
       await dealDamage(st, io, p, t, 5, { kind: 'spell', source: link.card });
-      if (st.playedThisTurn.length > 1) {
+      if (link.payload.combo === true) {
         st.refillEnergy(p);
         st.say(`【浮光掠影】连击：恢复所有灵能 → ${st.p[p].energy}`);
       }
