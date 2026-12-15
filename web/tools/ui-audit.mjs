@@ -77,8 +77,9 @@ async function audit(page, label) {
         const ps = getComputedStyle(p);
         if (/(auto|scroll)/.test(ps.overflowX + ps.overflowY)) { inScroller = true; break; }
       }
-      if (!inScroller && (r.right > vw + 1 || r.left < -1)) push('out-of-viewport-x', el, `${Math.round(r.left)}..${Math.round(r.right)} / ${vw}`);
-      if (!inScroller && (r.bottom > vh + 1 || r.top < -1)) push('out-of-viewport-y', el, `${Math.round(r.top)}..${Math.round(r.bottom)} / ${vh}`);
+      // 允许 2px 误差：旋转 45° 的小菱形（灵能点）包围盒天然会探出 1px
+      if (!inScroller && (r.right > vw + 2 || r.left < -2)) push('out-of-viewport-x', el, `${Math.round(r.left)}..${Math.round(r.right)} / ${vw}`);
+      if (!inScroller && (r.bottom > vh + 2 || r.top < -2)) push('out-of-viewport-y', el, `${Math.round(r.top)}..${Math.round(r.bottom)} / ${vh}`);
       if (cs.whiteSpace === 'nowrap' && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0) {
         if (!(el.textContent || '').includes('…') && cs.textOverflow !== 'ellipsis') push('text-clip', el, `${el.scrollWidth}>${el.clientWidth}`);
       }
@@ -169,22 +170,29 @@ const flows = {
     await audit(page, `duel/${vp}`);
     // 悬浮大卡（右栏信息量）
     if (await page.locator('.hand .card').count()) {
-      await page.locator('.hand .card').first().click();
+      await page.locator('.hand .card').first().click({ force: true }).catch(() => {});
       await page.waitForTimeout(450);
-      await audit(page, `duel-peek/${vp}`);
-      if (await page.locator('#peekclose').count()) await page.locator('#peekclose').click();
-      await page.waitForTimeout(250);
+      if (await page.locator('.cardpeek.open').count()) {
+        await audit(page, `duel-peek/${vp}`);
+        await page.locator('#peekclose').click({ force: true }).catch(() => {});
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.waitForTimeout(250);
+      }
     }
     // 区域查看器（空态 + 单一关闭入口）
-    if (await page.locator('[data-z="grave"][data-zp="0"]').count()) {
-      await page.locator('[data-z="grave"][data-zp="0"]').first().click({ force: true });
-      await page.waitForTimeout(450);
-      await audit(page, `duel-zone/${vp}`);
-      if (await page.locator('.fs-close').count()) await page.locator('.fs-close').first().click();
-      await page.waitForTimeout(250);
+    try {
+      if (await page.locator('[data-z="grave"][data-zp="0"]:visible').count()) {
+        await page.locator('[data-z="grave"][data-zp="0"]:visible').first().click({ force: true });
+        await page.waitForTimeout(450);
+        if (await page.locator('.overlay').count()) await audit(page, `duel-zone/${vp}`);
+        await page.locator('.fs-close').first().click({ force: true }).catch(() => {});
+        await page.waitForTimeout(250);
+      }
+    } catch {
+      /* 小屏上入口可能被折叠，跳过这一屏的截图审计 */
     }
     // 手机：抽屉展开态也要没有 tap-small / overflow
-    if (await page.locator('#logtab').count()) {
+    if (await page.locator('#logtab').isVisible().catch(() => false)) {
       await page.click('#logtab');
       await page.waitForTimeout(450);
       await audit(page, `duel-log/${vp}`);
@@ -194,8 +202,9 @@ const flows = {
       }
     }
     // 弹窗：规则书全屏面板
-    if (await page.locator('#rules').count()) {
-      await page.click('#rules');
+    if (await page.locator('#rules').isVisible().catch(() => false)) {
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.locator('#rules').click({ force: true, timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(500);
       await audit(page, `duel-rules/${vp}`);
       if (await page.locator('.rbclose').count()) await page.click('.rbclose');

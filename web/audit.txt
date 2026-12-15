@@ -1,0 +1,50 @@
+界面审计（tools/ui-audit.mjs）
+时间：2026-12-15T05:52:00.837Z
+视口：desktop 1440x900 / tablet 1024x768 / phone 844x390
+
+lobby/desktop              问题   0｜overflow 0｜tap-small 0｜text-clip 0
+lobby/tablet               问题   0｜overflow 0｜tap-small 0｜text-clip 0
+lobby/phone                问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel/desktop               问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel-peek/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel-zone/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel/tablet                问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel-peek/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel-zone/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel/phone                 问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel-peek/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+duel-zone/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+deck/desktop               问题   0｜overflow 0｜tap-small 0｜text-clip 0
+deck/tablet                问题   0｜overflow 0｜tap-small 0｜text-clip 0
+deck/phone                 问题   0｜overflow 0｜tap-small 0｜text-clip 0
+deck-add/phone             问题   0｜overflow 0｜tap-small 0｜text-clip 0
+rules/desktop              问题   0｜overflow 0｜tap-small 0｜text-clip 0
+rules/tablet               问题   0｜overflow 0｜tap-small 0｜text-clip 0
+rules/phone                问题   0｜overflow 0｜tap-small 0｜text-clip 0
+offline/desktop            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+offline/tablet             问题   0｜overflow 0｜tap-small 0｜text-clip 0
+offline/phone              问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-tier/desktop         问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-tgt/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-pck/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-scr/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-rsp/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-gov/desktop          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-tier/tablet          问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-tgt/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-pck/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-scr/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-rsp/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-gov/tablet           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-tier/phone           问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-tgt/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-pck/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-scr/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-rsp/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+modal-gov/phone            问题   0｜overflow 0｜tap-small 0｜text-clip 0
+gate/desktop               问题   0｜overflow 0｜tap-small 0｜text-clip 0
+gate/tablet                问题   0｜overflow 0｜tap-small 0｜text-clip 0
+gate/phone                 问题   0｜overflow 0｜tap-small 0｜text-clip 0
+
+合计：43 屏 / overflow 0 / tap-small 0 / text-clip 0
+结论：0 overflow、0 tap-small

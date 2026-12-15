@@ -15,6 +15,8 @@
   box-shadow: 0 0 0 120vmax rgba(3, 7, 12, .62), var(--shadow-1);
   overflow: hidden;
 }
+/* 关闭态必须压过 .fullscreen-panel 的 display:flex，否则透明的整屏面板会一直挡住点击 */
+.cardpeek:not(.open) { display: none; }
 .cardpeek.open { display: flex; }
 .cardpeek .cphead { align-items: center; }
 .cardpeek .cphead h2 { font-size: 23px; letter-spacing: .08em; }
@@ -620,7 +622,8 @@ img.broken { display: none; }
 .tierhero {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   margin: 0 22px 10px;
   padding: 10px 12px;
   border-radius: 12px;
@@ -643,10 +646,11 @@ img.broken { display: none; }
 }
 .tierhero .thart img { width: 100%; height: 100%; object-fit: cover; }
 .tierhero .thart i { font-style: normal; font-family: var(--font-serif); font-size: 22px; color: var(--gold); }
-.tierhero .thmeta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tierhero .thname { font-family: var(--font-serif); font-size: 16px; letter-spacing: .1em; color: var(--text); }
-.tierhero .thsub { font-size: 11px; color: var(--dim); }
-.tierhero .thtiers { display: flex; gap: 6px; margin-left: auto; }
+.tierhero .thmeta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tierhero .thname { font-family: var(--font-serif); font-size: 16px; letter-spacing: .1em; color: var(--text); white-space: nowrap; }
+.tierhero .thsub { font-size: 11px; color: var(--dim); white-space: nowrap; }
+.tierhero .thtiers { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tierhero .thlab { font-size: 11px; color: var(--faint); letter-spacing: .1em; }
 .tierhero .thchip {
   display: inline-flex;
   align-items: baseline;
@@ -673,7 +677,7 @@ img.broken { display: none; }
   50% { box-shadow: 0 0 18px rgba(217, 180, 106, .38); }
 }
 .tierhero .thnote { flex-basis: 100%; font-size: 11px; color: var(--faint); }
-.opts.tieropts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.opts.tieropts { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; }
 .opt.tieropt {
   flex-direction: column;
   align-items: flex-start;
@@ -710,6 +714,17 @@ img.broken { display: none; }
 .opt.tieropt:hover { border-color: rgba(217, 180, 106, .5); background: linear-gradient(180deg, rgba(44, 64, 92, .8), rgba(20, 32, 50, .9)); }
 .opt.tieropt.riveropt { grid-column: 1 / -1; flex-direction: row; align-items: center; min-height: 64px; }
 .tierstate { display: flex; align-items: center; gap: 10px; padding: 0 22px 6px; color: var(--dim); font-size: 11px; }
+/* 矮屏（手机横屏 390 高）：压缩升阶区，保证「从牌河取牌」也在首屏可见 */
+@media (max-height: 460px) {
+  .tierhero { margin: 0 16px 6px; padding: 8px 10px; gap: 8px; }
+  .tierhero .thart { width: 44px; height: 56px; }
+  .tierhero .thname { font-size: 15px; }
+  .tierhero .thnote { display: none; }
+  .opt.tieropt { min-height: 96px; padding: 10px 12px; gap: 2px; }
+  .opt.tieropt .tierico { width: 36px; height: 36px; font-size: 19px; }
+  .opt.tieropt .tiernums b { font-size: 22px; }
+  .opt.tieropt .tiertip { display: none; }
+}
 .targetopt .target-copy { display: flex; flex-direction: column; gap: 2px; }
 .targetopt .target-copy b { font-weight: 500; }
 .targetopt .target-copy small { color: var(--dim); font-size: 11px; }

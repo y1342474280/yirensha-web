@@ -14,19 +14,11 @@ import { FIELD_CARDS } from './core/fields';
 import { preloadCardArtQueue } from './ui/cardArt';
 import { decodeDeckCode, defOfId } from './core/deck';
 import { renderDisconnected, renderGate as gateView, renderLobby, orientationGateHtml, startReconnectCountdown } from './ui/view/lobby';
-import legacyCss from './ui/styles/legacy.css';
 
 declare const process: undefined;
 
 const params = new URLSearchParams(location.search);
 
-// 旧版回退：渲染走 app.ts 的 renderLegacy，样式注入旧主题（新主题仍保留，后者覆盖）
-if (params.get('ui') === 'legacy') {
-  const style = document.createElement('style');
-  style.id = 'legacy-theme';
-  style.textContent = legacyCss;
-  document.head.appendChild(style);
-}
 (window as unknown as Record<string, unknown>).kapaiFields = { FIELD_CARDS };
 
 const room = params.get('room');

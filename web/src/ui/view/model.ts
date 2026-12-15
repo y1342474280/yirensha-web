@@ -272,7 +272,13 @@ function fieldCells(st: GameState, p: PlayerId, mine: boolean, src: DuelSource):
     const sub = st.sub(c);
     const isStatus = cat === 'status';
     const dur = isStatus ? st.cards[c].dur : Math.max(0, st.cards[c].dur);
-    const atk = st.cards[c].atk ? ` · ${st.cards[c].atk} 攻` : '';
+    const atkVal = st.cards[c].atk;
+    // 卡名已经写明是哪张牌，数值条只留玩家真正要读的数字（宽度有限，长文案会被截断）
+    const statStr = isStatus
+      ? `${dur} 回合`
+      : atkVal
+        ? `${atkVal} 攻 · ${dur} 耐`
+        : `${dur} 耐`;
     const active = ACTIVES[st.name(c)];
     const fused = (st.cards[c].fused ?? []).map((n) => ACTIVES[n]).find((d) => d != null);
     const def = active ?? fused;
@@ -299,7 +305,7 @@ function fieldCells(st: GameState, p: PlayerId, mine: boolean, src: DuelSource):
       subClass: subClass(sub),
       art: cardImgHtml(st.name(c), 'cimg', true),
       seal: cat === 'equip' ? (sub === '武器' ? '武' : '宝') : isStatus ? '态' : '法',
-      stat: `${sub}${atk} · ${isStatus ? `${dur} 回合` : `${dur} 耐`}`,
+      stat: statStr,
       dur,
       activeLabel,
       activeReady,

@@ -86,14 +86,35 @@
   background-size: cover;
   background-position: center 12%;
   opacity: .92;
-  filter: saturate(.92);
+  filter: saturate(.72) brightness(.9);
   pointer-events: none;
+}
+/* 暗角：四角压暗，视线收在立绘中部，文字区不受花纹干扰 */
+.hero-panel .hp-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(118% 86% at 50% 26%, transparent 34%, rgba(4, 8, 14, .42) 70%, rgba(3, 6, 11, .82) 100%);
 }
 .hero-panel .hp-art::after {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(180deg, rgba(6, 11, 19, .12) 0%, rgba(6, 11, 19, .34) 46%, rgba(6, 11, 19, .93) 76%, rgba(6, 11, 19, .97) 100%);
+}
+/* 双方不做镜像同图：我方暖调偏上裁切，对手冷调偏下裁切 + 去饱和 */
+.hero-panel.me .hp-art {
+  background-position: center 6%;
+  filter: saturate(.82) sepia(.10) brightness(.95);
+}
+.hero-panel.opp .hp-art {
+  background-position: center 30%;
+  filter: saturate(.52) hue-rotate(-14deg) brightness(.8);
+}
+.hero-panel.opp .hp-art::before {
+  background:
+    radial-gradient(118% 86% at 50% 30%, transparent 26%, rgba(4, 10, 20, .5) 66%, rgba(2, 5, 12, .88) 100%);
 }
 .hero-panel .hp-body {
   position: relative;
@@ -103,6 +124,7 @@
   gap: 4px;
   min-height: 0;
   padding: 8px 9px;
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 9, 15, .62) 18%, rgba(5, 9, 15, .93) 46%, rgba(5, 9, 15, .97) 100%);
 }
 .hero-panel.me { border-color: rgba(88, 183, 166, .24); }
 .hero-panel.active {

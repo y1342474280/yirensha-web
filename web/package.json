@@ -18,7 +18,7 @@
     "smoke": "node tools/smoke.mjs",
     "drive": "esbuild tests/net-drive.ts --bundle --format=esm --platform=node --target=node18 --external:playwright-core --outfile=dist/netdrive.mjs && node dist/netdrive.mjs",
     "inventory": "esbuild tools/inventory.ts --bundle --format=esm --platform=node --outfile=dist/inv.mjs && node dist/inv.mjs",
-    "check": "tsc --noEmit",
+    "check": "node tools/check_ui_copy.mjs && tsc --noEmit",
     "art": "node tools/gen_hero_art.mjs",
     "art:opt": "node tools/opt_hero_art.mjs"
   },

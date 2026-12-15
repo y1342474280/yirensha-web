@@ -39,6 +39,7 @@ const FIXTURES = buildFixtures();
 
 const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
+  tablet: { width: 1024, height: 768 },
   'phone-land': { width: 844, height: 390, isMobile: true, hasTouch: true },
   'phone-port': { width: 390, height: 844, isMobile: true, hasTouch: true },
 };
@@ -162,7 +163,7 @@ async function roomState(page, code, vpName, label) {
     });
   });
   await page.goto(base + '/index.html?room=' + code, { waitUntil: 'load' });
-  await page.waitForSelector('.duel, .overlay, .endmod, .cardpeek.open', { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector('.duel, .overlay, .over, .cardpeek.open', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(800);
   await shot(page, label, vpName);
 }
@@ -174,6 +175,7 @@ const ROOM_STATES = [
   ['PCK', 'probe-modal-pick'],
   ['SCR', 'probe-modal-scry'],
   ['RSP', 'probe-modal-response'],
+  ['FLD', 'probe-field'],
   ['GOV', 'probe-gameover'],
 ];
 
@@ -214,28 +216,36 @@ const screens = {  async lobby(page, vpName) {
     await shot(page, '02-duel', vpName);
     // 悬浮大卡（左栏信息是否填满、卡名层级）
     if (await page.locator('.hand .card').count()) {
-      await page.locator('.hand .card').first().click({ force: true });
-      await page.waitForTimeout(500);
+      await page.locator('.hand .card').first().click({ force: true }).catch(() => {});
+      await page.waitForTimeout(450);
       if (await page.locator('.cardpeek.open').count()) {
         await shot(page, 'probe-2-peek', vpName);
-        await page.locator('#peekclose').click({ force: true }).catch(() => {});
-        await page.waitForTimeout(300);
+        await page.keyboard.press('Escape');
+        await page.locator('#peekclose').click({ force: true, timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(400);
       }
     }
     // 区域查看器（空态纹样 + 单一关闭入口）
-    if (await page.locator('[data-z="grave"][data-zp="0"]').count()) {
-      await page.locator('[data-z="grave"][data-zp="0"]').first().click({ force: true });
+    try {
+      await page
+        .locator('[data-z="grave"][data-zp="0"]:visible')
+        .first()
+        .click({ force: true, timeout: 4000 });
       await page.waitForTimeout(500);
-      if (await page.locator('.overlay').count()) await shot(page, 'probe-zone', vpName);
-      await page.locator('.fs-close').first().click({ force: true }).catch(() => {});
+      if (await page.locator('.overlay .zgrid, .overlay .zempty').count()) await shot(page, 'probe-zone', vpName);
+      await page.locator('.overlay .fs-close').first().click({ force: true, timeout: 3000 }).catch(() => {});
+      await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
+    } catch (e) {
+      console.log('SKIP zone', vpName, String(e.message).split('\n')[0]);
     }
     // 手机战报抽屉：顶栏关闭按钮 + 点遮罩收起，要单独留证据
-    if (vpName === 'phone-land' && (await page.locator('#logtab').count())) {
-      await page.click('#logtab');
+    if (vpName === 'phone-land' && (await page.locator('#logtab').isVisible().catch(() => false))) {
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.click('#logtab', { force: true, timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(500);
       await shot(page, '02-duel-log', vpName);
-      await page.click('#logclose');
+      await page.locator('#logclose').click({ force: true, timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(400);
       await shot(page, '02-duel-log-closed', vpName);
     }

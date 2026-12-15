@@ -178,8 +178,6 @@ export class UI {
   private highestTurnSeen = 0;
   private artPreloadStarted = false;
   private openingArtReady: Promise<void> = Promise.resolve();
-  /** ?ui=legacy 回退到旧渲染（旧主题按需注入）。 */
-  private readonly legacy = new URLSearchParams(location.search).get('ui') === 'legacy';
   /** 新渲染的页面壳只挂一次，之后按区域打补丁。 */
   private shellMounted = false;
 
@@ -386,29 +384,6 @@ export class UI {
   }
 
   /** 等待界面：房间码 + 邀请链接（点击复制）+ 等待动画 */
-  private waitingHtml(): string {
-    const code = this.net?.room || (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
-    const link = this.waitLink;
-    return `<div class="waiting fs-overlay"><div class="wcard fullscreen-panel fs-wait">
-      <div class="whero">异 人 杀</div>
-      <h1 class="wtitle">${link ? '等待对手加入' : '正在连接…'}</h1>
-      <div class="wsub2">${
-        link
-          ? '把邀请链接发给朋友，两人到齐后自动开始对局'
-          : '正在接入对局服务器，请稍候'
-      }</div>
-      ${code ? `<div class="wcode">${esc(code)}</div><div class="wcodehint">房 间 码</div>` : ''}
-      ${
-        link
-          ? `<div class="wlink"><code>${esc(link)}</code><button class="btn" id="wcopy">复制链接</button></div>`
-          : ''
-      }
-      <div class="wdots"><i></i><i></i><i></i></div>
-      <button class="btn" id="whome">返回大厅</button>
-    </div></div>`;
-  }
-
-  /** 联机：引擎提问的远端半边 —— 显示 UI，把回答发回服务器 */
   private async handleNetAsk(qid: number, kind: AskKind, p: PlayerId, ctx: unknown): Promise<void> {
     let v: AnswerValue;
     try {
@@ -465,10 +440,6 @@ export class UI {
    * 卡图不会因为一次状态刷新被重建（旧版全量 innerHTML 的主要问题）。
    */
   render(): void {
-    if (this.legacy) {
-      this.renderLegacy();
-      return;
-    }
     if (this.net && !this.net.view) {
       this.renderWaitingScreen();
       return;
@@ -565,191 +536,6 @@ export class UI {
       };
     const home = this.root.querySelector<HTMLButtonElement>('#whome');
     if (home) home.onclick = () => this.goHome();
-  }
-
-  renderLegacy(): void {
-    // 联机排队中：服务器还没发状态（对手未到 / 还在握手）→ 整屏等待界面
-    if (this.net && !this.net.view) {
-      this.root.innerHTML = this.waitingHtml();
-      const copy = this.root.querySelector<HTMLButtonElement>('#wcopy');
-      if (copy)
-        copy.onclick = () => {
-          void navigator.clipboard?.writeText(this.waitLink).then(() => this.toast('邀请链接已复制'));
-        };
-      const home = this.root.querySelector<HTMLButtonElement>('#whome');
-      if (home) home.onclick = () => this.goHome();
-      return;
-    }
-    // 中途断连（服务器关房 / 网络断 / 20 分钟无操作被踢）：整屏告知，别留假死的棋盘
-    if (this.netClosed) {
-      this.root.innerHTML = this.netClosedHtml();
-      const again = this.root.querySelector<HTMLButtonElement>('#ncreconnect');
-      if (again) again.onclick = () => location.reload();
-      const home = this.root.querySelector<HTMLButtonElement>('#nchome');
-      if (home) home.onclick = () => this.goHome();
-      return;
-    }
-    const st = this.st;
-    if (st.turn <= 1 && this.highestTurnSeen > 2) {
-      this.introPlayed = false;
-      this.artPreloadStarted = false;
-      this.openingArtReady = Promise.resolve();
-      document.querySelectorAll('.duel-intro').forEach((el) => el.remove());
-    }
-    this.highestTurnSeen = Math.max(this.highestTurnSeen, st.turn);
-    if (this.juezhiConfirm != null && !this.juezhiIsReady(this.juezhiConfirm)) {
-      this.juezhiConfirm = null;
-    }
-    // 即使弹窗打开、本次不重绘棋盘，也要更新差异基线；否则关闭弹窗后会把
-    // 弹窗期间发生的抽牌当成“刚发生”补播。
-    const drawEvents = this.takeDrawEvents(st);
-    // 选择目标 / 响应弹窗也不能推迟出牌展示；只跳过棋盘重绘与手牌动画。
-    this.detectPlayReveals(st);
-    if (this.modalOpen && !this.resonPending) return;
-    // 联机：永远显示自己
-    const me = this.me;
-    const opp = other(me);
-    // 共鸣挂着时也不能出牌：它可能来自回合结束阶段的连锁，
-    // 此刻再出牌会让两个引擎操作并发（见 resonanceBlocking 注释）
-    const canAct =
-      st.phase === 'play' && st.gameOver == null && !this.busy && !this.pending && !this.resonanceBlocking && st.active === this.me;
-
-    const parts: string[] = [];
-    const viewHand = st.p[me].hand;
-
-    /*
-     * 战场 v9（用户 2026-10-22 定稿）（左 | 中 | 右 + 底部）
-     *
-     *   左栏 = 双方档案（对手在上、我下，正对战场上下两片场地）：
-     *          头像/生命/灵能/攻击/牌堆/等阶/技能/区域，紧贴手牌左侧；
-     *   中央 = 双方**装备区 + 状态区对峙**，整套版面最重要的视线落点；
-     *   右栏 = 战报（垂直居中、独立成卷；手机端收成右侧抽屉，默认收起）；
-     *   底部 = 手牌 + 右下角（墓地大 / 除外小 / 攻击 / 结束回合）。
-     */
-    parts.push('<div class="duel battlefield-v2">');
-
-    // 左：双方档案；牌河独立为左缘窄轨，不占档案面板宽度。
-    parts.push(`<aside class="rail-left">
-      ${this.playerBar(opp, false)}
-      ${this.playerBar(me, true)}
-    </aside>`);
-    parts.push(`<aside class="river-rail" aria-label="双方牌河">
-      ${this.riverBtnHtml(opp)}
-      ${this.riverBtnHtml(me)}
-    </aside>`);
-    // 对手手牌：上方中部倒插卡背。仅渲染数量与装饰性卡背，不接触对手实例 ID。
-    const oppHandCount = st.p[opp].hand.length;
-    const oppBacks = Array.from({ length: Math.min(5, oppHandCount) });
-    parts.push(`<div class="opp-hand" aria-label="对手手牌 ${oppHandCount} 张，内容保密" title="对手手牌 ${oppHandCount} 张 · 内容保密">
-      <div class="opp-hand-fan" aria-hidden="true">
-        ${oppBacks.map(() => '<i></i>').join('')}
-      </div>
-      <span class="opp-hand-count">手牌 <b>${oppHandCount}</b> · 保密</span>
-    </div>`);
-
-    // 中：对峙战场（回合控制移到右上 command-rail）。
-    parts.push('<main class="stage">');
-    parts.push(`<section class="field opponent">${this.fieldHtml(opp, false)}</section>`);
-    parts.push('<div class="vssplit" aria-hidden="true"><i></i><span>对 峙</span><i></i></div>');
-    parts.push(`<section class="field own">${this.fieldHtml(me, true)}</section>`);
-    parts.push('</main>');
-
-    // 右上：回合信息 / 规则 / 时点；右侧上下为双方牌堆。
-    parts.push(`<aside class="command-rail">
-      <div class="turn-plaque">
-        <span class="turn-kicker">第 ${st.turn} 回合</span>
-        <b>${this.shortName(st.priority)} 优先</b>
-      </div>
-      <div class="command-buttons">
-        <button type="button" class="rulebtn" id="rules" title="随时查阅游戏规则与词条">规则</button>
-        <button type="button" class="timingmode" id="timing" title="点击切换时点模式：&#10;自动：只在发动时刻（出牌/效果/攻击）问，簿记时刻不打扰。&#10;手动：每个时点都问，适合卡细节。&#10;关闭：时点与连锁响应一律不问（共鸣/余烬触发照常）。">
-          <span>时点</span>
-          <em class="on">${st.timingMode === 'auto' ? '自动' : st.timingMode === 'manual' ? '手动' : '关闭'}</em>
-        </button>
-        <button type="button" class="logtab${this.logOpen ? ' active' : ''}" id="logtab" title="查看战报">${this.logOpen ? '收起' : '战报'}</button>
-      </div>
-      <div class="deck-piles">
-        ${this.deckPileHtml(opp, false)}
-        ${this.deckPileHtml(me, true)}
-      </div>
-      <div class="end-token-wrap">
-        <button class="btn primary endbtn" id="end" ${
-          st.phase === 'play' &&
-          st.gameOver == null &&
-          !this.pending &&
-          !this.resonanceBlocking &&
-          !this.busy &&
-          st.active === this.me
-            ? ''
-            : 'disabled'
-        }><span>结束</span><small>回合</small></button>
-      </div>
-    </aside>`);
-
-    /*
-     * 右：战报抽屉。#logtab 是拉手，保留原有自动滚动和连锁区域。
-     */
-    parts.push(`<aside class="lograil${this.logOpen ? ' open' : ''}" aria-label="战报">
-      ${this.logOpen ? '<button type="button" class="fs-close logclose" id="logclose" aria-label="关闭战报">✕</button>' : ''}
-      <div class="logwrap" id="log">${this.logHtml()}</div>
-      ${
-        st.chain.length > 0
-          ? `<div class="chainbox"><h4>连 锁<i>优先权 ${this.shortName(st.priority)}</i></h4>${this.chainHtml()}</div>`
-          : ''
-      }
-    </aside>`);
-
-    /*
-     * 手牌双模式：展开 / 收起。响应或共鸣挂着时强制展开 ——
-     * 此刻手牌里可能正有要响应的牌，收起来玩家就找不到了。
-     */
-    const handOpen = this.handOpen || !!this.pending || !!this.resonPending;
-    // 底：手牌坞（响应条 / 共鸣条与手牌共用同一块底板）
-    parts.push('<div class="dock">');
-    parts.push('<div class="dockmain">');
-    if (this.pending) parts.push(this.responseBar());
-    if (this.resonPending) parts.push(this.resonanceBar());
-    if (this.juezhiConfirm != null && !this.pending && !this.resonPending) {
-      parts.push(`<div class="active-confirm" role="group" aria-label="是否发动爵制">
-        <span>是否发动【爵制】？</span>
-        <button type="button" class="btn primary" id="juezhi-yes">发动</button>
-        <button type="button" class="btn" id="juezhi-no">取消</button>
-      </div>`);
-    }
-    const think = this.thinkingBar();
-    if (think) parts.push(think);
-    if (handOpen) {
-      parts.push(`<div class="handwrap">
-        <div class="handlabel"><span>手牌</span><b>${viewHand.length}</b>${
-          this.pending ? '<i>· 点高亮的牌响应</i>' : '<i>· 向上拖过半张牌即可打出 · 点卡看全文 · 右键 / 长按看大图</i>'
-        }</div>
-        <div class="hand" style="--n:${viewHand.length}">${viewHand.map((c, i) => this.cardHtml(c, me, canAct, i, viewHand.length)).join('') || '<span class="empty">空</span>'}</div>
-      </div>`);
-    }
-    parts.push('</div>');
-
-    // 右下：手牌收起时的小牌叠 + 双方公开区域 + 攻击。
-    parts.push(`<div class="docktools">
-      ${handOpen ? '' : this.handMiniHtml(viewHand)}
-      ${this.dockZonesHtml()}
-      <div class="dtacts">
-        <button class="btn atkbtn" id="atk" title="${esc(this.atkTip(me))}" ${this.canAttack() ? '' : 'disabled'}>
-          <span class="atk-icon" aria-hidden="true"></span>
-          <span>攻击</span>
-          <b>${this.totalAtk(me)}</b>
-        </button>
-      </div>
-    </div>`);
-    parts.push('</div>');
-
-    parts.push('</div>');
-
-    // 终局横幅
-    if (st.gameOver != null) parts.push(this.gameOverHtml());
-
-    this.root.innerHTML = parts.join('');
-    this.prepareDuelPresentation();
-    this.bindDuelDom(drawEvents);
   }
 
   /**
@@ -1195,20 +981,6 @@ export class UI {
   }
 
   /** 终局横幅：胜利 / 败北（联机按视角） */
-  private gameOverHtml(): string {
-    const w = this.st.gameOver!;
-    const title = this.net ? (w === this.me ? '胜 利' : '败 北') : '游 戏 结 束';
-    return `<div class="over fs-overlay"><div class="overbox fs-result">
-      <div class="ovtitle">${title}</div>
-      <div class="ovsub">${this.sideName(w)} 获得本局胜利</div>
-      <div class="actions"><button class="btn primary" id="gohome">返回大厅</button></div>
-    </div></div>`;
-  }
-
-  /**
-   * 状态栏：当前生效的增益 / 减益 / 临时状态，悬停看说明。
-   * 没有状态时返回空串 —— 档案上方不会留一条空栏。
-   */
   private statusHtml(p: PlayerId): string {
     const st = this.st;
     const ps = st.p[p];

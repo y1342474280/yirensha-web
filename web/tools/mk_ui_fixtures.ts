@@ -21,6 +21,8 @@ function seedGame(): Engine {
   st.phase = 'play';
   st.p[0].energy = 3;
   st.p[1].energy = 2;
+  st.p[0].hero = '白起';
+  st.p[1].hero = '柳如是';
   st.p[0].tiers = { spell: 3, equip: 3, status: 3 };
   st.p[1].tiers = { spell: 3, equip: 3, status: 3 };
   for (const p of [0, 1] as PlayerId[]) {
@@ -64,7 +66,7 @@ export function buildFixtures(): Record<string, UiFixture> {
     const eng = seedGame();
     const st = eng.st;
     st.phase = 'draw';
-    st.p[0].tiers = { spell: 0, equip: 1, status: 1 };
+    st.p[0].tiers = { spell: 1, equip: 1, status: 1 };
     toHand(eng, 0, ['星陨', '净化', '天佑']);
     out.TIER = {
       view: viewOf(st, 0),
@@ -72,12 +74,23 @@ export function buildFixtures(): Record<string, UiFixture> {
         kind: 'choice',
         p: 0,
         ctx: {
-          title: '抽牌后 升阶（法术 0 → 1）',
-          options: ['升阶：法术 0 → 1', '从牌河取 1 张（剩 5）'],
-          hints: ['', '牌河顶：妙手空空、偷梁换柱、破魔封禁、百辟刀、月下美人'],
+          title: '抽牌后 升阶',
+          options: ['升阶：法术 1 → 2', '升阶：装备 1 → 2', '升阶：状态 1 → 2', '从牌河取 1 张（剩 5）'],
+          hints: ['', '', '', '牌河顶：妙手空空、偷梁换柱、破魔封禁、百辟刀、月下美人'],
         },
       },
     };
+  }
+
+  // 满场：双方场上各 3~5 张（风格检查与卡名可读性）
+  {
+    const eng = seedGame();
+    const st = eng.st;
+    toHand(eng, 0, ['星陨', '净化', '天佑', '卸力']);
+    toField(eng, 0, ['百辟刀', '天佑', '小周天运转', '不语钟', '巫毒娃娃']);
+    toField(eng, 1, ['月下美人', '破魔封禁', '小周天运转', '唤魂铃']);
+    for (const c of st.p[0].deck.slice(0, 2)) st.place(c, 'river', 0);
+    out.FLD = { view: viewOf(st, 0), ask: null };
   }
 
   // 目标：攻击宣告

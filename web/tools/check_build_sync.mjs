@@ -17,7 +17,21 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(resolve(root, p), 'utf8');
+
+/** 缺文件时给一句人话，而不是把 ENOENT 堆栈甩给 CI */
+function requireFile(p, hint) {
+  if (existsSync(resolve(root, p))) return;
+  console.error('✗ 构建一致性检查未通过：');
+  console.error(`  - 缺少 ${p}`);
+  console.error(`    ${hint}`);
+  process.exit(1);
+}
 const problems = [];
+
+requireFile('src/ui/styles', '样式目录缺失，仓库不完整');
+requireFile('index.html', '请先运行 npm run build:worker');
+requireFile('paper-theme.css', '请先运行 npm run build:css（或直接 npm run build:worker）');
+requireFile('dist/bundle.js', '请先运行 npm run build:worker');
 
 // 1) CSS 拼接
 const dir = resolve(root, 'src/ui/styles');
@@ -53,12 +67,12 @@ export const THEME_CSS = ${JSON.stringify(theme)};
 
 `;
 if (read('src/worker/assets.gen.ts') !== assetsExpected) {
-  problems.push('src/worker/assets.gen.ts 与当前构建不一致：请运行 npm run build:worker');
+  problems.push('src/worker/assets.gen.ts 与构建产物不一致：请先运行 npm run build:worker 再提交');
 }
 
 // 3) Worker 产物
 if (!existsSync(resolve(root, 'dist/worker.js'))) {
-  problems.push('缺少 dist/worker.js：请运行 npm run build:worker');
+  problems.push('缺少 dist/worker.js：请先运行 npm run build:worker（会顺带生成 assets.gen.ts）');
 }
 
 if (problems.length) {
@@ -66,4 +80,4 @@ if (problems.length) {
   for (const p of problems) console.error('  - ' + p);
   process.exit(1);
 }
-console.log(`✓ 构建一致：paper-theme.css（${files.length} 个样式文件）、assets.gen.ts、dist/worker.js`);
+console.log(`✓ 构建产物一致：paper-theme.css（${files.length} 个样式文件）、assets.gen.ts、dist/worker.js`);
