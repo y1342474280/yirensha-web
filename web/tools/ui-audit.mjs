@@ -129,6 +129,12 @@ async function audit(page, label) {
         if (ir.bottom > pr.bottom + 2 || ir.top < pr.top - 2)
           issues.push({ kind: 'peek-art-clipped', sel: '.cpimg', text: '', extra: `${Math.round(ir.top)}..${Math.round(ir.bottom)} / peek ${Math.round(pr.top)}..${Math.round(pr.bottom)}` });
       }
+      // 详情是只读的：不允许出现「打出 / 发动 / 出牌 / 使用」这类执行按钮
+      const exec = [...peek.querySelectorAll('button')]
+        .map((b) => (b.textContent || '').trim())
+        .filter((t) => /打出|发动|出牌|使用/.test(t));
+      if (exec.length)
+        issues.push({ kind: 'peek-exec-button', sel: '.cardpeek', text: exec.join(' / '), extra: '' });
     }
     // P1：加卡浮层的底栏不得盖住卡池列表
     const pool = document.querySelector('.dkmob .dkmpool');
@@ -146,8 +152,7 @@ async function audit(page, label) {
     if (i.kind.includes('overflow') || i.kind.startsWith('out-of-viewport')) counts.overflow += 1;
     else if (i.kind === 'tap-small') counts.tapSmall += 1;
     else if (i.kind === 'text-clip') counts.textClip += 1;
-    else if (/^(respbar-over-hero|peek-|deck-pool-under-bar)/.test(i.kind)) counts.layout += 1;
-    else counts.other += 1;
+    else if (/^(respbar-over-hero|peek-|deck-pool-under-bar)/.test(i.kind)) counts.layout += 1;    else counts.other += 1;
   }
   RECORDS.push({ label, total: result.issues.length, ...counts });
   if (result.issues.length) {
@@ -374,7 +379,7 @@ const lines = [
   '',
   `合计：${RECORDS.length} 屏 / overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')} / layout ${sum('layout')}`,
   sum('overflow') === 0 && sum('tapSmall') === 0 && sum('layout') === 0
-    ? '结论：0 overflow、0 tap-small、0 layout（响应条不压档案 / 大卡不裁图 / 底栏不盖卡池）'
+    ? '结论：0 overflow、0 tap-small、0 layout（响应条不压档案 / 大卡不裁图 / 底栏不盖卡池 / 详情无执行按钮）'
     : '结论：仍有问题，见上表',
 ];
 writeFileSync(resolve(root, 'audit.txt'), lines.join('\n') + '\n');

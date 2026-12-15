@@ -12,7 +12,7 @@
  * （`bindNet` 之后 `this.net` 一定在；本地不再有引擎）。
  */
 
-import { Engine, attackBlockedReason, attackLimit, canAttackOutOfTurn, canPlay, canUseActive, costOf } from '../core/rules';
+import { Engine, attackBlockedReason, attackLimit, canAttackOutOfTurn, canPlay, canUseActive } from '../core/rules';
 import {
   ChoiceCtx,
   ResonCtx,
@@ -185,26 +185,8 @@ export class UI {
 
   constructor() {
     this.root = document.getElementById('app')!;
-    // 原生 DnD 的 dragover/drop 必须覆盖整个棋盘：只监听战场会让牌刚向上
-    // 拖出半张卡、尚未进入战场时无法松手。是否出牌由纵向位移判定。
-    this.root.addEventListener('dragover', (ev) => {
-      if (this.dragId == null) return;
-      ev.preventDefault();
-      this.updateDragArmed(ev.clientY);
-      if (ev.dataTransfer) ev.dataTransfer.dropEffect = this.dragArmed ? 'move' : 'none';
-    });
-    this.root.addEventListener('drop', (ev) => {
-      if (this.dragId == null) return;
-      ev.preventDefault();
-      this.updateDragArmed(ev.clientY);
-      const c = this.dragId;
-      const play = this.dragArmed && this.canDragCard(c);
-      this.finishDragVisuals();
-      if (play) {
-        this.suppressClickUntil = performance.now() + 350;
-        void this.onPlay(c);
-      }
-    });
+    // 出牌只剩「拖拽」一条路径：桌面与触屏统一走 Pointer Events（见 bindHandDrag），
+    // 不再使用原生 HTML5 Drag & Drop —— 那套在移动端与滚动 / 长按详情手势互相打架。
     // 手牌双模式（用户 2026-12-02，参考阴阳师百闻牌）：
     // 点手牌区 → 手牌居中放大；点屏幕其他位置 → 手牌收进右下角小牌叠。
     // 必须绑在 document 上且只绑一次 —— render() 是全量重绘，绑在 root 上会反复叠加。
@@ -538,15 +520,15 @@ export class UI {
     const bind = (name: string): boolean => changed === undefined || changed.has(name);
 
     if (bind('dock')) {
-      // 手牌点击：连锁响应中点可响应的牌 = 响应；否则 = 悬浮完整卡图。
+      // 点手牌 = 只看详情：出牌只能拖拽（用户 2026-12-15 验收要求），
+      // 连锁响应也统一走手上的响应条，不再把「点牌」当成执行。
       this.root.querySelectorAll<HTMLElement>('.hand .card').forEach((el) => {
         const id = Number(el.dataset.card);
         if (!Number.isInteger(id)) return;
         el.onclick = () => {
           // 拖拽松手后浏览器可能补一个 click：别让它再弹预览
           if (performance.now() < this.suppressClickUntil) return;
-          if (this.pending && el.dataset.play) this.resolveResponse(id);
-          else this.openCardDock(id, true);
+          this.openCardDock(id, true);
         };
       });
       this.bindCardPeek();
@@ -1100,8 +1082,7 @@ export class UI {
    * 点场上 / 手牌任意卡，屏幕左侧浮出整张真卡图 —— 手牌区小、卡图文字看不清
    * 的弊病由此解决。面板挂在 document.body（render() 全量重绘不会抹掉它），
    * 再点别的卡就换内容；「✕」或 Esc 收起。
-   * 从手牌打开时带「打出」按钮（可打出才亮，不可打出时写明原因）——
-   * 出牌动作从"点卡"迁移到了这里。
+   * 2026-12-15：详情页只读 —— 这里不再有「打出」按钮，出牌只能把手牌拖出牌区。
    */
   private openCardDock(c: CardId, fromHand = false): void {
     const d = this.st.def(c);
@@ -1121,7 +1102,7 @@ export class UI {
    * 右栏以前只有「类型 + 关键词 + 效果」，大半个面板是空的；
    * 2026-12-15 起补齐类型/时机/关键词解释/札记/相关卡五段，
    * 让玩家在一屏里就能决定「这张牌该不该留」。
-   * `handCard` = 从手牌打开时的实例 id（有它才有费用与「打出」）。
+   * 详情是只读的：不提供任何「打出 / 发动」入口，出牌只能把手牌拖出牌区。
    */
   private showCardDock(d: CardDef, handCard: CardId | null): void {
     if (!this.peekEl) {
@@ -1132,7 +1113,6 @@ export class UI {
     const el = this.peekEl;
     const st = this.st;
     const fromHand = handCard != null;
-    const cost = fromHand ? costOf(st, this.me, handCard!) : null;
     const chk = fromHand ? canPlay(st, this.me, handCard!) : null;
     const canPlayNow =
       fromHand &&
@@ -1216,13 +1196,7 @@ export class UI {
       </div>
       <footer class="fs-foot cpops">
         <button class="btn" id="peekrules">关键字词典</button>
-        ${
-          fromHand
-            ? `<button class="btn primary" id="peekplay" ${canPlayNow ? '' : 'disabled'}>${
-                cost && cost.cost === 0 ? '免费打出' : `打出 · ${cost?.cost ?? 0} 灵能`
-              }</button>`
-            : '<button class="btn primary" id="peekdone">返回战场</button>'
-        }
+        <button class="btn primary" id="peekdone">返回战场</button>
       </footer>`;
     el.classList.add('open', 'fullscreen-panel');
     el.setAttribute('role', 'dialog');
@@ -1251,12 +1225,6 @@ export class UI {
     el.querySelectorAll<HTMLElement>('[data-cprel]').forEach((b) => {
       b.onclick = () => this.openDockByDef(Number(b.dataset.cprel));
     });
-    const play = el.querySelector<HTMLElement>('#peekplay');
-    if (play && handCard != null)
-      play.onclick = () => {
-        this.closeCardDock();
-        void this.onPlay(handCard);
-      };
   }
 
   private closeCardDock(): void {
@@ -1490,13 +1458,13 @@ export class UI {
   }
 
   /* ================================================================
-   * 拖拽出牌（用户 2026-12-03：像炉石一样把牌甩到战场）
+   * 拖拽出牌（用户 2026-12-03 引入，2026-12-15 收敛为唯一出牌路径）
    *
-   * 桌面：原生 HTML5 Drag & Drop（dragstart 写 dataTransfer + this.dragId，
-   *       drop 只认 dragId，不从 e.target 反查卡牌 —— 落点常常是格子空隙）。
-   * 手机：Pointer Events，按住拖过 10px 起拖，卡图幻影跟手；
-   *       松手时用 document.elementFromPoint 判断是否在我方战场。
-   * 点一下仍然是看大图（出牌也可以走大图下的「打出」按钮）。
+   * 桌面与触屏共用一套 Pointer Events：
+   *   按下记录起点 → 纵向位移超过「手牌区上沿」→ 进入可打出态（卡片抬起 + 幻影跟手）
+   *   → 松手时若仍在上沿之外则打出；拖回手牌区（或横向滑出）松手 = 取消。
+   * 横向手势交给手牌自己滚动（`.hand .card { touch-action: pan-x }`），
+   * 手指横滑不会误触出牌；点按永远只是看详情。
    * ================================================================ */
 
   /** 卡牌当前是否可以拖出去（仅自己的出牌阶段、非响应/非 busy） */
@@ -1511,11 +1479,12 @@ export class UI {
     );
   }
 
-  /** 向上越过半张卡高度后进入“松手打出”状态；拖回下方会撤销。 */
+  /** 指针越过手牌区上沿（阈值在按下时按手牌上沿算出）后进入“松手打出”状态。 */
   private updateDragArmed(clientY: number): void {
     if (this.dragId == null || this.dragThreshold <= 0) return;
     this.dragArmed = clientY <= this.dragStartY - this.dragThreshold;
     this.root.querySelector('.duel')?.classList.toggle('drag-armed', this.dragArmed);
+    this.ghostEl?.classList.toggle('armed', this.dragArmed);
   }
 
   private finishDragVisuals(): void {
@@ -1529,45 +1498,23 @@ export class UI {
   }
 
   private bindHandDrag(): void {
-    const hand = this.root.querySelector<HTMLElement>('.hand');
+    // 必须限定 .handwrap：双方牌堆计数也用 .hand（.piles > .hand），
+    // 直接选 .hand 会绑到对手的牌堆计数上，鼠标/手指永远拖不动手牌。
+    const hand = this.root.querySelector<HTMLElement>('.handwrap .hand');
     if (!hand) return;
+    const wrap = this.root.querySelector<HTMLElement>('.handwrap');
+    const inside = (x: number, y: number): boolean => {
+      if (!wrap) return false;
+      const r = wrap.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    };
 
-    /* ---------- 桌面：HTML5 DnD；root 上的 dragover/drop 在构造器统一接收 ---------- */
-    hand.querySelectorAll<HTMLElement>('.card[draggable="true"]').forEach((el) => {
-      el.addEventListener('dragstart', (ev) => {
-        const c = Number(el.dataset.card);
-        if (!this.canDragCard(c) || !ev.dataTransfer) {
-          ev.preventDefault();
-          return;
-        }
-        this.dragId = c;
-        this.dragStartY = ev.clientY;
-        this.dragThreshold = el.offsetHeight / 2;
-        this.dragArmed = false;
-        this.closeCardDock();
-        el.classList.add('dragging');
-        ev.dataTransfer.effectAllowed = 'move';
-        // Firefox 必须 setData 才会启动拖拽
-        ev.dataTransfer.setData('text/plain', String(c));
-        const img = el.querySelector<HTMLImageElement>('img.cimg');
-        if (img) {
-          try {
-            ev.dataTransfer.setDragImage(img, img.width / 2, 16);
-          } catch {
-            /* 某些浏览器不接受 <img> 作为 drag image，用默认即可 */
-          }
-        }
-      });
-      el.addEventListener('dragend', () => this.finishDragVisuals());
-    });
-
-    /* ---------- 手机 / 触屏：Pointer 拖拽 ---------- */
+    // 按下：所有指针设备同一条路径（鼠标 / 触控笔 / 手指）
     hand.querySelectorAll<HTMLElement>('.card').forEach((el) => {
       el.addEventListener('pointerdown', (ev) => {
-        // 鼠标走原生 HTML5 拖放，Pointer 只服务触屏
-        if (ev.pointerType === 'mouse') return;
+        if (ev.button !== 0) return;
         const c = Number(el.dataset.card);
-        if (!Number.isInteger(c) || !this.canDragCard(c)) return;
+        if (!Number.isInteger(c)) return;
         this.pressStart = {
           x: ev.clientX,
           y: ev.clientY,
@@ -1578,25 +1525,35 @@ export class UI {
         this.dragMoved = false;
       });
     });
+
     hand.addEventListener(
       'pointermove',
       (ev) => {
         const start = this.pressStart;
         if (!start || ev.pointerId !== start.pointerId) return;
-        const c = start.card;
+        const dx = ev.clientX - start.x;
+        const dy = ev.clientY - start.y;
         if (!this.dragMoved) {
-          if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 10) return;
-          if (!Number.isInteger(c) || !this.canDragCard(c)) {
+          if (Math.hypot(dx, dy) < 8) return;
+          // 横向滑动 = 翻手牌：交还给原生滚动，不当作出牌手势
+          if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+            this.pressStart = null;
+            return;
+          }
+          if (!this.canDragCard(start.card)) {
             this.pressStart = null;
             return;
           }
           this.dragMoved = true;
-          this.dragId = c;
+          this.dragId = start.card;
           this.dragStartY = start.y;
-          this.dragThreshold = start.height;
+          // 阈值 = 起点到「手牌区上沿」的距离：越过上沿立刻亮起可打出态，
+          // 拖回来就熄灭 —— 所见即所得，不靠半张卡高度猜。
+          const top = wrap ? wrap.getBoundingClientRect().top : start.y - start.height;
+          this.dragThreshold = Math.max(24, start.y - top + 4);
           this.closeCardDock();
-          hand.querySelector<HTMLElement>(`.card[data-card="${c}"]`)?.classList.add('dragging');
-          this.ghostEl = this.makeDragGhost(c);
+          hand.querySelector<HTMLElement>(`.card[data-card="${start.card}"]`)?.classList.add('dragging');
+          this.ghostEl = this.makeDragGhost(start.card);
           document.body.appendChild(this.ghostEl);
           try {
             hand.setPointerCapture(start.pointerId);
@@ -1610,20 +1567,28 @@ export class UI {
       },
       { passive: false },
     );
+
     const finish = (ev: PointerEvent, cancelled: boolean) => {
       const start = this.pressStart;
       if (!start || ev.pointerId !== start.pointerId) return;
       this.pressStart = null;
-      if (!this.dragMoved) return; // 没拖过 10px = 普通点按，交给 onclick
+      if (!this.dragMoved) return; // 没拖过 8px = 普通点按，交给 onclick 看详情
       this.updateDragArmed(ev.clientY);
       const c = this.dragId;
-      const play = !cancelled && this.dragArmed && c != null && this.canDragCard(c);
+      // 双条件：越过上沿（armed）+ 松手点在手牌区之外 + 当前确实能打出
+      const play = !cancelled && this.dragArmed && !inside(ev.clientX, ev.clientY) && c != null && this.canDragCard(c);
       this.finishDragVisuals();
-      this.suppressClickUntil = performance.now() + 400;
+      this.suppressClickUntil = performance.now() + 420;
       if (play && c != null) void this.onPlay(c);
     };
     hand.addEventListener('pointerup', (ev) => finish(ev, false));
     hand.addEventListener('pointercancel', (ev) => finish(ev, true));
+    hand.addEventListener('lostpointercapture', (ev) => {
+      // 触屏在 pointerdown 时会隐式把指针捕获给卡片；我们改捕获到 .hand 时，
+      // 卡片那条隐式捕获的释放也会冒泡到这里 —— 只认 .hand 自己丢捕获（真取消）。
+      if (ev.target !== hand) return;
+      if (this.pressStart && this.pressStart.pointerId === (ev as PointerEvent).pointerId) finish(ev as PointerEvent, true);
+    });
   }
 
   /** 拖拽时跟手的卡图幻影（手机上手指挡住原牌，幻影放在手指上方） */

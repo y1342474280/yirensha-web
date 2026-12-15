@@ -179,7 +179,55 @@ const ROOM_STATES = [
   ['GOV', 'probe-gameover'],
 ];
 
-const screens = {  async lobby(page, vpName) {
+/**
+ * 拖拽出牌：按住可打出的手牌向上拖出牌区 → 截「拖动中」，松手 → 截「已打出」。
+ * 桌面与手机走同一套 Pointer Events（这里用鼠标指针驱动，触屏是同一段代码）。
+ * 需要目标的牌松手后会弹现有的目标/选牌窗 —— 那张图本身就是「已打出」的证据。
+ */
+async function dragPlay(page, vpName) {
+  const pick = () => page.locator('.hand .card[data-play]:not([data-play=""])').first();
+  if (!(await pick().count())) {
+    // 单人局里 AI 也可能抢先手：结束我方回合，等 AI 走完再看一次
+    const end = page.locator('#end');
+    if ((await end.count()) && (await end.isEnabled().catch(() => false))) {
+      await end.click({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(4000);
+    }
+  }
+  const card = pick();
+  if (!(await card.count())) {
+    console.log('SKIP drag', vpName, '当前没有可打出的手牌（不是我的出牌阶段）');
+    return;
+  }
+  const box = await card.boundingBox();
+  if (!box) return;
+  const before = await page.locator('.hand .card').count();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy - 48, { steps: 5 });
+  await page.mouse.move(cx, Math.max(24, box.y - 120), { steps: 12 });
+  await page.waitForTimeout(260);
+  await shot(page, 'probe-drag', vpName);
+  await page.mouse.up();
+  await page.waitForTimeout(1400);
+  const after = await page.locator('.hand .card').count();
+  const modal = await page.locator('.overlay').count();
+  console.log('drag-play', vpName, `${before} -> ${after}`, modal ? '（弹目标/选牌窗）' : '');
+  await shot(page, 'probe-played', vpName);
+  // 收尾：把目标/选牌窗按默认选项点掉，后面不再需要它
+  const opt = page.locator('.overlay .opt').first();
+  if (await opt.count()) {
+    await opt.click({ timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(900);
+  }
+  await page.keyboard.press('Escape').catch(() => {});
+  await page.waitForTimeout(300);
+}
+
+const screens = {
+  async lobby(page, vpName) {
     await shot(page, '01-lobby', vpName);
   },
   async deck(page, vpName) {
@@ -249,6 +297,8 @@ const screens = {  async lobby(page, vpName) {
       await page.waitForTimeout(400);
       await shot(page, '02-duel-log-closed', vpName);
     }
+    // 拖拽出牌（唯一出牌路径）：拖动中 + 松手已打出 两个状态各留一张
+    await dragPlay(page, vpName);
   },
   async modals(page, vpName) {
     for (const [code, label] of ROOM_STATES) await roomState(page, code, vpName, label);

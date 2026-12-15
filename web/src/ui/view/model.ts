@@ -482,7 +482,7 @@ export function buildDuelVM(src: DuelSource): DuelVM {
       thinking,
       handOpen: src.handOpen || !!src.pending || !!src.resonPending,
       hand,
-      hint: src.pending ? '点高亮的牌响应' : '拖过半张牌打出 · 点卡看全文',
+      hint: src.pending ? '点高亮的牌响应' : '拖出手牌区打出 · 点卡看全文',
       canAttack,
       atk: totalAtk(st, me),
       atkTip: atkTip(st, me),

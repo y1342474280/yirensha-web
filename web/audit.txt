@@ -1,5 +1,5 @@
 界面审计（tools/ui-audit.mjs）
-时间：2026-12-15T06:28:17.430Z
+时间：2026-12-15T12:24:09.334Z
 视口：desktop 1440x900 / tablet 1024x768 / phone 844x390
 
 lobby/desktop              问题   0｜overflow 0｜tap-small 0｜text-clip 0｜layout 0
@@ -53,4 +53,4 @@ gate/tablet                问题   0｜overflow 0｜tap-small 0｜text-clip 0�
 gate/phone                 问题   0｜overflow 0｜tap-small 0｜text-clip 0｜layout 0
 
 合计：49 屏 / overflow 0 / tap-small 0 / text-clip 0 / layout 0
-结论：0 overflow、0 tap-small、0 layout（响应条不压档案 / 大卡不裁图 / 底栏不盖卡池）
+结论：0 overflow、0 tap-small、0 layout（响应条不压档案 / 大卡不裁图 / 底栏不盖卡池 / 详情无执行按钮）

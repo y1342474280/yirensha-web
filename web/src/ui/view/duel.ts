@@ -163,7 +163,7 @@ function handCard(c: CardVM, idx: number): string {
     .join(' ');
   return `<div class="card imgcard type-${c.category} ${c.subClass}${c.enabled ? '' : ' disabled'}${extra ? ` ${extra}` : ''}" data-play="${c.enabled ? c.id : ''}" data-card="${
     c.id
-  }" draggable="${c.draggable ? 'true' : 'false'}" style="--i:${idx}" title="${esc(c.tip)}">
+  }" draggable="false" style="--i:${idx}" title="${esc(c.tip)}">
     ${c.art}
     <span class="cost${c.cost === 0 ? ' free' : ''}"><b>${c.cost === 0 ? '免' : c.cost}</b><i>${c.cost === 0 ? '费' : '灵'}</i></span>
     ${c.legendary ? '<span class="legend">传</span>' : ''}
