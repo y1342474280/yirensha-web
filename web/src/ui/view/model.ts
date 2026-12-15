@@ -149,6 +149,8 @@ export interface DuelVM {
   deck: { p: PlayerId; label: string; count: number; mine: boolean }[];
   dock: DockVM;
   status: { grave: number; banished: number; graveHot: boolean; oppGrave: number; oppBanished: number };
+  /** 终局小结（非终局为 null）：回合、净伤害、剩余生命、本局打出卡数 */
+  summary: { turns: number; damage: number; hp: number; maxHp: number; used: number } | null;
 }
 
 export interface DuelSource {
@@ -498,5 +500,17 @@ export function buildDuelVM(src: DuelSource): DuelVM {
       oppGrave: st.p[opp].grave.length,
       oppBanished: st.p[opp].banished.length,
     },
+    summary:
+      st.gameOver == null
+        ? null
+        : {
+            turns: st.turn,
+            // 净伤害 = 对方生命的损失；治疗会把数字拉回来，所以是「净」而不是累计
+            damage: Math.max(0, st.p[opp].maxHp - st.p[opp].hp),
+            hp: st.p[me].hp,
+            maxHp: st.p[me].maxHp,
+            // 只数战报里自己「打出 / 发动」的牌（战报本身是尾部，长局可能略少）
+            used: st.log.filter((l) => new RegExp(`P${me} (打出|发动)【`).test(l)).length,
+          },
   };
 }

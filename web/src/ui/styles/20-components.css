@@ -548,14 +548,19 @@ img.broken { display: none; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--tap);
-  height: var(--tap);
+  gap: 6px;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 12px;
   border-radius: 10px;
-  border: 1px solid var(--line);
-  color: var(--dim);
-  font-size: 16px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, .03);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
 }
-.fs-hide:hover { color: var(--text); border-color: var(--line-2); }
+.fs-hide svg { width: 16px; height: 16px; color: var(--gold); }
+.fs-hide:hover { color: var(--text); border-color: rgba(217, 180, 106, .5); background: var(--gold-soft); }
 .fs-body {
   flex: 1;
   min-height: 0;
@@ -679,6 +684,7 @@ img.broken { display: none; }
 .tierhero .thnote { flex-basis: 100%; font-size: 11px; color: var(--faint); }
 .opts.tieropts { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; }
 .opt.tieropt {
+  position: relative;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
@@ -713,7 +719,26 @@ img.broken { display: none; }
 .opt.tieropt.status .tierico { color: var(--status); border-color: rgba(108, 197, 160, .45); background: rgba(108, 197, 160, .12); }
 .opt.tieropt:hover { border-color: rgba(217, 180, 106, .5); background: linear-gradient(180deg, rgba(44, 64, 92, .8), rgba(20, 32, 50, .9)); }
 .opt.tieropt.riveropt { grid-column: 1 / -1; flex-direction: row; align-items: center; min-height: 64px; }
-.tierstate { display: flex; align-items: center; gap: 10px; padding: 0 22px 6px; color: var(--dim); font-size: 11px; }
+/* 升阶后预览：新等阶的卡框配色 + 等阶点，让「选哪一类」有结果可看 */
+.opt.tieropt .tierpreview { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.tierpreview i {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 30px;
+  height: 46px;
+  padding-top: 6px;
+  border-radius: 5px;
+  border: 2px solid var(--line-2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .08), rgba(6, 10, 17, .55));
+  font-style: normal;
+}
+.tierpreview i span { width: 5px; height: 5px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 6px rgba(217, 180, 106, .6); }
+.tierpreview em { font-style: normal; font-size: 10px; color: var(--faint); white-space: nowrap; }
+.tierpreview.spell i { border-color: rgba(143, 133, 224, .85); box-shadow: 0 0 10px rgba(143, 133, 224, .32); }
+.tierpreview.equip i { border-color: rgba(217, 180, 106, .85); box-shadow: 0 0 10px rgba(217, 180, 106, .32); }
+.tierpreview.status i { border-color: rgba(108, 197, 160, .85); box-shadow: 0 0 10px rgba(108, 197, 160, .32); }
 /* 矮屏（手机横屏 390 高）：压缩升阶区，保证「从牌河取牌」也在首屏可见 */
 @media (max-height: 460px) {
   .tierhero { margin: 0 16px 6px; padding: 8px 10px; gap: 8px; }
@@ -911,14 +936,23 @@ textarea { padding: 10px 12px; min-height: 84px; resize: vertical; }
   box-shadow: var(--shadow-2);
 }
 .mhide {
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  color: var(--dim);
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, .03);
+  color: var(--text-2);
+  font-size: 12px;
+  letter-spacing: .04em;
+  white-space: nowrap;
 }
-.mhide:hover { color: var(--text-2); }
+.mhide span { white-space: nowrap; }
+.mhide svg { width: 16px; height: 16px; color: var(--gold); }
+.mhide:hover { color: var(--text); border-color: rgba(217, 180, 106, .5); background: var(--gold-soft); }
 
 /* 卡组确认层 */
 .fs-confirm { z-index: 105; }

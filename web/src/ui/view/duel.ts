@@ -74,6 +74,7 @@ function heroPanel(seat: SeatVM): string {
     : '';
   return `<section class="hero-panel ${seat.isMe ? 'me' : 'opp'}${seat.active ? ' active' : ''}" data-seat="${seat.p}" aria-label="${esc(seat.side)}角色">
     ${art}
+    <span class="hp-flag" aria-hidden="true">${seat.isMe ? '我' : '敌'}</span>
     <div class="hp-body">
       <div class="hp-head">
         ${avatarHtml(seat)}
@@ -346,12 +347,25 @@ export function composeDuel(vm: DuelVM): DuelLayout {
           <span class="ov-kicker">对局结束</span>
           <b class="ovtitle">${vm.gameOver === vm.me ? '胜 利' : '败 北'}</b>
           <p>${vm.gameOver === vm.me ? '我方' : '对手'}赢下本局</p>
-          <button class="btn primary" id="gohome">返回大厅</button>
+          ${
+            vm.summary
+              ? `<dl class="ovstats">
+                  <div><dt>回合</dt><dd>${vm.summary.turns}</dd></div>
+                  <div><dt>造成伤害</dt><dd>${vm.summary.damage}</dd></div>
+                  <div><dt>剩余生命</dt><dd>${vm.summary.hp}<i>/${vm.summary.maxHp}</i></dd></div>
+                  <div><dt>使用卡牌</dt><dd>${vm.summary.used}</dd></div>
+                </dl>`
+              : ''
+          }
+          <div class="ovactions">
+            <button class="btn primary" id="ovagain">${vm.solo ? '再来一局' : '返回房间'}</button>
+            <button class="btn ghost" id="gohome">返回大厅</button>
+          </div>
         </div></div>`
       : '';
 
   return {
     shell,
-    regions: { top, seats: '', stage, sidebar: sidebarHtml(vm), dock: dockHtml(vm), gameover },
+    regions: { top, stage, sidebar: sidebarHtml(vm), dock: dockHtml(vm), gameover },
   };
 }

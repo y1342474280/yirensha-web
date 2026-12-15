@@ -98,13 +98,55 @@ async function audit(page, label) {
         }
       }
     }
+    // P1：响应条与角色卡不得相交（844 曾用覆盖层压住我方档案底部）
+    const respbar = document.querySelector('.dock .respbar, .dock .active-confirm');
+    const heroMe = document.querySelector('.lane.me .hero-panel');
+    if (respbar && heroMe) {
+      const a = respbar.getBoundingClientRect();
+      const b = heroMe.getBoundingClientRect();
+      const overlap =
+        a.width > 0 &&
+        a.height > 0 &&
+        !(a.right <= b.left + 1 || a.left >= b.right - 1 || a.bottom <= b.top + 1 || a.top >= b.bottom - 1);
+      if (overlap)
+        issues.push({
+          kind: 'respbar-over-hero',
+          sel: '.respbar',
+          text: '',
+          extra: `${Math.round(a.top)}..${Math.round(a.bottom)} vs hero ${Math.round(b.top)}..${Math.round(b.bottom)}`,
+        });
+    }
+    // P1：悬浮大卡必须整屏可见，卡图不能被容器裁掉、也不能小到看不清
+    const peek = document.querySelector('.cardpeek.open');
+    if (peek) {
+      const pr = peek.getBoundingClientRect();
+      if (pr.top < -2 || pr.left < -2 || pr.right > vw + 2 || pr.bottom > vh + 2)
+        issues.push({ kind: 'peek-out-of-viewport', sel: '.cardpeek', text: '', extra: `${Math.round(pr.left)},${Math.round(pr.top)}..${Math.round(pr.right)},${Math.round(pr.bottom)} / ${vw}x${vh}` });
+      const img = peek.querySelector('.cpimg');
+      if (img) {
+        const ir = img.getBoundingClientRect();
+        if (ir.width < 150) issues.push({ kind: 'peek-art-small', sel: '.cpimg', text: '', extra: `${Math.round(ir.width)}x${Math.round(ir.height)}` });
+        if (ir.bottom > pr.bottom + 2 || ir.top < pr.top - 2)
+          issues.push({ kind: 'peek-art-clipped', sel: '.cpimg', text: '', extra: `${Math.round(ir.top)}..${Math.round(ir.bottom)} / peek ${Math.round(pr.top)}..${Math.round(pr.bottom)}` });
+      }
+    }
+    // P1：加卡浮层的底栏不得盖住卡池列表
+    const pool = document.querySelector('.dkmob .dkmpool');
+    const bar = document.querySelector('.dkmob .dkmbottombar');
+    if (pool && bar) {
+      const a = pool.getBoundingClientRect();
+      const b = bar.getBoundingClientRect();
+      if (a.bottom > b.top + 2)
+        issues.push({ kind: 'deck-pool-under-bar', sel: '.dkmpool', text: '', extra: `${Math.round(a.bottom)} > ${Math.round(b.top)}` });
+    }
     return { vw, vh, issues: issues.slice(0, 40) };
   });
-  const counts = { overflow: 0, tapSmall: 0, textClip: 0, other: 0 };
+  const counts = { overflow: 0, tapSmall: 0, textClip: 0, layout: 0, other: 0 };
   for (const i of result.issues) {
     if (i.kind.includes('overflow') || i.kind.startsWith('out-of-viewport')) counts.overflow += 1;
     else if (i.kind === 'tap-small') counts.tapSmall += 1;
     else if (i.kind === 'text-clip') counts.textClip += 1;
+    else if (/^(respbar-over-hero|peek-|deck-pool-under-bar)/.test(i.kind)) counts.layout += 1;
     else counts.other += 1;
   }
   RECORDS.push({ label, total: result.issues.length, ...counts });
@@ -185,19 +227,24 @@ const flows = {
         await page.locator('[data-z="grave"][data-zp="0"]:visible').first().click({ force: true });
         await page.waitForTimeout(450);
         if (await page.locator('.overlay').count()) await audit(page, `duel-zone/${vp}`);
-        await page.locator('.fs-close').first().click({ force: true }).catch(() => {});
-        await page.waitForTimeout(250);
+        // 只点当前打开的区域弹窗的关闭键（.cardpeek 里也有 .fs-close，隐藏态会被误点）
+        await page.locator('.overlay .fs-close:visible').first().click({ force: true, timeout: 4000 }).catch(() => {});
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.waitForTimeout(300);
       }
     } catch {
       /* 小屏上入口可能被折叠，跳过这一屏的截图审计 */
     }
     // 手机：抽屉展开态也要没有 tap-small / overflow
-    if (await page.locator('#logtab').isVisible().catch(() => false)) {
-      await page.click('#logtab');
+    if (
+      (await page.locator('.overlay').count()) === 0 &&
+      (await page.locator('#logtab').isVisible().catch(() => false))
+    ) {
+      await page.click('#logtab', { timeout: 6000 }).catch(() => {});
       await page.waitForTimeout(450);
       await audit(page, `duel-log/${vp}`);
       if (await page.locator('#logclose').count()) {
-        await page.click('#logclose');
+        await page.click('#logclose', { timeout: 6000 }).catch(() => {});
         await page.waitForTimeout(350);
       }
     }
@@ -322,11 +369,15 @@ const lines = [
   '',
   ...RECORDS.map(
     (r) =>
-      `${r.label.padEnd(26)} 问题 ${String(r.total).padStart(3)}｜overflow ${r.overflow}｜tap-small ${r.tapSmall}｜text-clip ${r.textClip}`,
+      `${r.label.padEnd(26)} 问题 ${String(r.total).padStart(3)}｜overflow ${r.overflow}｜tap-small ${r.tapSmall}｜text-clip ${r.textClip}｜layout ${r.layout}`,
   ),
   '',
-  `合计：${RECORDS.length} 屏 / overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')}`,
-  sum('overflow') === 0 && sum('tapSmall') === 0 ? '结论：0 overflow、0 tap-small' : '结论：仍有问题，见上表',
+  `合计：${RECORDS.length} 屏 / overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')} / layout ${sum('layout')}`,
+  sum('overflow') === 0 && sum('tapSmall') === 0 && sum('layout') === 0
+    ? '结论：0 overflow、0 tap-small、0 layout（响应条不压档案 / 大卡不裁图 / 底栏不盖卡池）'
+    : '结论：仍有问题，见上表',
 ];
 writeFileSync(resolve(root, 'audit.txt'), lines.join('\n') + '\n');
-console.log(`\naudit.txt 已写入（${RECORDS.length} 屏）: overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')}`);
+console.log(
+  `\naudit.txt 已写入（${RECORDS.length} 屏）: overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')} / layout ${sum('layout')}`,
+);

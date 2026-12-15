@@ -19,7 +19,7 @@ declare const process: undefined;
 
 const params = new URLSearchParams(location.search);
 
-(window as unknown as Record<string, unknown>).kapaiFields = { FIELD_CARDS };
+(window as unknown as Record<string, unknown>).kapaiFields = { FIELD_CARDS }; // ui-copy-allow: 调试句柄，不渲染到界面
 
 const room = params.get('room');
 
@@ -66,13 +66,13 @@ function genRoom(): string {
 function bootNet(code: string): void {
   const keyStored = (() => {
     try {
-      return localStorage.getItem(`kapaiKey:${code}`) ?? '';
+      return localStorage.getItem(`kapaiKey:${code}`) ?? ''; // ui-copy-allow: 本地存储键名，玩家不可见，改名会丢重连身份
     } catch {
       return '';
     }
   })();
   const ui = new UI();
-  (window as unknown as Record<string, unknown>).kapai = ui;
+  (window as unknown as Record<string, unknown>).kapai = ui; // ui-copy-allow: 调试句柄，不渲染到界面
   const net = new NetClient();
   ui.bindNet(net);
   /*
@@ -114,7 +114,7 @@ function bootSolo(): void {
   crypto.getRandomValues(seedBuf);
   const duel = createLocalDuel(battleDeckCode(), aiDeck.code, seedBuf[0] || 1);
   const ui = new UI();
-  (window as unknown as Record<string, unknown>).kapai = ui;
+  (window as unknown as Record<string, unknown>).kapai = ui; // ui-copy-allow: 调试句柄，不渲染到界面
   ui.bindNet(duel.human, { solo: true });
   const ai = new AIController(duel, {
     onThinking: (thinking) => ui.setAIThinking(thinking),
@@ -122,6 +122,12 @@ function bootSolo(): void {
   ui.onHome = () => {
     ai.stop();
     duel.stop();
+  };
+  // 终局「再来一局」：走 ?solo=1 重新进场，避免在旧页面上叠加第二套 UI/AI
+  ui.onRestart = () => {
+    ai.stop();
+    duel.stop();
+    location.href = `${location.pathname}?solo=1`;
   };
   window.addEventListener('pagehide', () => {
     ai.stop();
@@ -222,4 +228,5 @@ function lobby(): void {
 }
 
 if (room) enterRoom(room, true);
+else if (params.get('solo')) enterRoom('', false, true);
 else lobby();

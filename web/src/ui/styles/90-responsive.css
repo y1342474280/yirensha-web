@@ -16,6 +16,21 @@
   .lobby-shell { grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; }
 }
 
+/* 平板横屏（1024×768）：卡池要 3 列、右栏名字允许两行（评审 P1） */
+@media (min-width: 981px) and (max-width: 1180px) {
+  .dkbody { grid-template-columns: 236px minmax(0, 1fr) 300px; }
+  .dklist { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 7px; }
+  .dkrow { align-items: flex-start; }
+  .dkrname {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.35;
+    overflow: hidden;
+  }
+}
+
 /* ---------------------------------------------------------- 手机横屏 */
 @media (max-width: 980px) and (orientation: landscape) {
   body { overflow: hidden; }
@@ -32,9 +47,9 @@
   .k-brand { gap: 4px; }
   .k-seal { width: 24px; height: 24px; font-size: 13px; }
   .k-turn { gap: 6px; }
-  .k-turn-no { font-size: 10px; }
+  .k-turn-no { font-size: 11px; }
   .k-turn-no b { font-size: 15px; }
-  .k-turn-phase { font-size: 10px; padding: 1px 6px; }
+  .k-turn-phase { font-size: 11px; padding: 1px 6px; }
   .k-turn-prio { display: none; }
   .k-tools { gap: 2px; }
   .k-river-mini { display: flex; }
@@ -52,27 +67,27 @@
   .seat { padding: 5px 6px; gap: 2px; border-radius: 9px; }
   .pavatar { width: 26px; height: 26px; }
   .pname { font-size: 11px; }
-  .ptitle { font-size: 10px; }
+  .ptitle { font-size: 11px; }
   .seat-hand { min-width: 22px; height: 22px; font-size: 11px; }
-  .seat-hand::before { font-size: 10px; }
+  .seat-hand::before { font-size: 11px; }
   .seat-deck { display: inline-flex; }
   .hpbar { height: 16px; }
   .hptxt { line-height: 14px; }
   .hptxt b { font-size: 12px; }
-  .hptxt s { font-size: 10px; }
-  .elabel { font-size: 10px; }
+  .hptxt s { font-size: 11px; }
+  .elabel { font-size: 11px; }
   .eslot { max-width: 10px; height: 6px; }
   .enum { font-size: 11px; }
   .seat-stats { gap: 5px; }
   .stat b { font-size: 14px; }
-  .stat i { font-size: 10px; }
+  .stat i { font-size: 11px; }
   .seat .stat.deck { display: none; }
   .tchip { height: 17px; padding: 0 3px; }
-  .tchip em { font-size: 10px; }
-  .tchip b { font-size: 10px; }
+  .tchip em { font-size: 11px; }
+  .tchip b { font-size: 11px; }
   .seat-opp .seat-skills, .seat.opp .seat-skills { display: none; }
   .seat.me .seat-skills { gap: 3px; }
-  .seat.me .heroskill { min-height: var(--tap); font-size: 10px; padding: 0 4px; }
+  .seat.me .heroskill { min-height: var(--tap); font-size: 11px; padding: 0 4px; }
   .seat .tag { display: none; }
   .pname { overflow: hidden; text-overflow: ellipsis; }
   .buffs { display: none; }
@@ -82,7 +97,7 @@
   .field { height: 86px; }
   .opp-hand { height: 22px; gap: 6px; }
   .opp-hand-fan i { width: 16px; height: 22px; }
-  .opp-hand-count { font-size: 10px; }
+  .opp-hand-count { font-size: 11px; }
   .fgrid { gap: 4px; }
   .fzonegrid { gap: 3px; }
   .fdivider { flex-basis: 10px; }
@@ -112,11 +127,17 @@
   .logclose { position: static; width: var(--tap); height: var(--tap); }
 
   .dock { position: relative; gap: 6px; padding: 4px 8px max(4px, env(safe-area-inset-bottom)); }
-  .dock .respbar, .dock .active-confirm { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 5px); z-index: 5; box-shadow: var(--shadow-2); }
+  /*
+   * 评审 P1：响应条不再用覆盖层压在我方档案上。
+   * 它是坞内的独立一行（流内），出现时坞抬高、手牌略缩，战场让出一点高度；
+   * ui-audit 会断言「响应条与 .hero-panel 包围盒不相交」。
+   */
+  .dock .respbar, .dock .active-confirm { position: static; left: auto; right: auto; bottom: auto; z-index: auto; box-shadow: none; }
+  .duel:has(.dock :is(.respbar, .active-confirm)) { grid-template-rows: 46px minmax(0, 1fr) 176px; --card-h: 96px; }
   .dock .handhead { display: none; }
   .dockmain { gap: 2px; }
   .handhead { padding-bottom: 1px; }
-  .handhead span { font-size: 10px; letter-spacing: .1em; }
+  .handhead span { font-size: 11px; letter-spacing: .1em; }
   .handhead b { font-size: 11px; }
   .handhead i { display: none; }
   .hand { gap: 4px; padding-top: 2px; }
@@ -131,11 +152,11 @@
   .dtzone { min-height: 44px; min-width: 44px; padding: 2px 4px; column-gap: 2px; }
   .dtzone .dzi { width: 14px; height: 14px; }
   .dtzone b { font-size: 13px; }
-  .dtzone i { font-size: 10px; }
+  .dtzone i { font-size: 11px; }
   .dtzone.dim { display: none; }
   .dtacts { gap: 3px; }
   .atkbtn, .endbtn { min-width: 60px; min-height: 44px; padding: 2px 8px; }
-  .atkbtn .al { font-size: 10px; }
+  .atkbtn .al { font-size: 11px; }
   .atkbtn b { font-size: 14px; }
   .endbtn span { font-size: 11px; }
 
@@ -145,9 +166,31 @@
   .fs-foot { padding: 8px 14px; }
   .respbar { padding: 3px 8px; gap: 6px; }
   .respbar .ri b { font-size: 11px; }
-  .respbar .ri span { font-size: 10px; }
-  .rchip { min-height: var(--tap); padding: 2px 8px; font-size: 10px; }
+  .respbar .ri span { font-size: 11px; }
+  .rchip { min-height: var(--tap); padding: 2px 8px; font-size: 11px; }
   .respbar .btn { min-height: var(--tap); padding: 0 10px; font-size: 11px; }
+
+  /*
+   * 悬浮大卡（评审 P1）：手机上右栏固定 288px 会把卡图裁掉。
+   * 改为「168px 卡图 + 右栏可滚」，右栏优先展示效果 / 时机；
+   * 类型与等阶已经在标题与时机段里，手机不再重复一排事实标签。
+   */
+  .cardpeek { width: min(760px, 97vw); max-height: calc(100dvh - 8px); border-radius: 12px; }
+  .cardpeek .cphead { padding: 7px 12px 4px; }
+  .cardpeek .cphead h2 { font-size: 16px; }
+  .cardpeek .fs-eyebrow { font-size: 10px; letter-spacing: .14em; }
+  .cardpeek .cpbody { grid-template-columns: 160px minmax(0, 1fr); gap: 12px; padding: 4px 12px 6px; overflow: hidden; align-items: stretch; }
+  .cardpeek .cpart { position: static; height: 100%; gap: 0; }
+  .cardpeek .cpimg { width: 100%; aspect-ratio: 356 / 616; }
+  .cardpeek .cpfacts { display: none; }
+  .cardpeek .cpdetails { min-height: 0; max-height: 100%; overflow-y: auto; padding-right: 4px; }
+  .cardpeek .cpsec h3 { font-size: 10px; margin-bottom: 4px; }
+  .cardpeek .cptext { font-size: 12px; line-height: 1.7; }
+  .cardpeek .cpkeywords button { min-height: var(--tap); }
+  .cardpeek .cpgloss li { grid-template-columns: 52px minmax(0, 1fr); padding: 4px 8px; }
+  .cardpeek .cprelated { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cardpeek .cpops { padding: 6px 12px; }
+  .cardpeek .cpops .btn { min-height: var(--tap); }
 
   /* 大厅：品牌区收窄，动作面板占右侧 */
   .lobbybg { padding: 12px 16px; }
@@ -207,6 +250,7 @@
   .seat.me .heroskill { min-height: 40px; }
   .dtzones { grid-template-columns: repeat(2, 40px); }
   .dtzone { min-width: 40px; }
+  .duel:has(.dock :is(.respbar, .active-confirm)) { grid-template-rows: 44px minmax(0, 1fr) 168px; --card-h: 88px; }
   .lobby-shell { grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; }
   .brand-title { font-size: 28px; }
   .brand-facts { display: none; }

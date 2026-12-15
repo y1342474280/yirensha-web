@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, '..');
 const html = readFileSync(join(web, 'index.html'), 'utf8');
 const bundle = readFileSync(join(web, 'dist', 'bundle.js'), 'utf8');
-// 宣纸主题：index.html 用 <link> 引它，本地双击能读到，Worker 也必须能下发
+// 界面主题：index.html 用 <link> 引它，本地双击能读到，Worker 也必须能下发
 // （之前漏了这个路由，线上一直是 index.html 里的深色兜底主题，和本地长得不一样）
 const theme = readFileSync(join(web, 'paper-theme.css'), 'utf8');
 /*
@@ -29,7 +29,7 @@ export const INDEX_HTML = ${JSON.stringify(html)};
 
 export const BUNDLE_JS = ${JSON.stringify(bundle)};
 
-/** 宣纸主题 CSS（/paper-theme.css） */
+/** 界面主题 CSS（/paper-theme.css，由 src/ui/styles/*.css 拼接） */
 export const THEME_CSS = ${JSON.stringify(theme)};
 
 `;

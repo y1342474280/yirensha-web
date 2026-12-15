@@ -90,6 +90,23 @@
   padding: 24px 24px 60px;
 }
 .rbcontent > * { width: 100%; max-width: 820px; }
+/* 宽屏右侧词条边注：填补正文列右侧的空白，并可一键跳词条 */
+.rbaside { display: none; }
+@media (min-width: 1181px) {
+  .rbaside {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 0 0 216px;
+    padding: 24px 14px;
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  .rbaside h4 { font-size: 11px; letter-spacing: .24em; color: var(--faint); margin-bottom: 4px; }
+  .rbaside .rbkw { width: 100%; min-height: 44px; }
+  .rbaside p { font-size: 11px; color: var(--faint); line-height: 1.7; margin-top: 6px; }
+  .rbaside .rbmore { margin: 2px 0 0; justify-content: center; }
+}
 .rbhero { max-width: 820px; }
 .rbkick { color: var(--gold-2); font-size: 11px; letter-spacing: .3em; }
 .rbhero h2 { margin: 10px 0 12px; font-family: var(--font-serif); font-size: clamp(26px, 3vw, 36px); line-height: 1.42; letter-spacing: .04em; color: #f1e6cd; }

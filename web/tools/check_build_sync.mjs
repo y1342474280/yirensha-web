@@ -36,7 +36,7 @@ requireFile('dist/bundle.js', '请先运行 npm run build:worker');
 // 1) CSS 拼接
 const dir = resolve(root, 'src/ui/styles');
 const files = readdirSync(dir)
-  .filter((f) => f.endsWith('.css') && f !== 'legacy.css')
+  .filter((f) => f.endsWith('.css'))
   .sort();
 const cssExpected =
   '/* 由 tools/build_css.mjs 从 src/ui/styles/*.css 生成，勿手改。 */\n' +
@@ -62,7 +62,7 @@ export const INDEX_HTML = ${JSON.stringify(html)};
 
 export const BUNDLE_JS = ${JSON.stringify(bundle)};
 
-/** 宣纸主题 CSS（/paper-theme.css） */
+/** 界面主题 CSS（/paper-theme.css，由 src/ui/styles/*.css 拼接） */
 export const THEME_CSS = ${JSON.stringify(theme)};
 
 `;

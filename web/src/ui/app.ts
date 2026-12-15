@@ -113,6 +113,8 @@ export class UI {
   /** 单人模式标记与退出清理；联机不使用。 */
   private solo = false;
   onHome: (() => void) | null = null;
+  /** 单人「再来一局」：由 main.ts 注入（清掉旧 AI / 本地会话后重开） */
+  onRestart: (() => void) | null = null;
   /** 联机连接中途断开（服务器关房/网络断/无操作被踢）→ 整屏提示 */
   private netClosed = false;
   /** 断线页自动重连倒计时清理函数 */
@@ -367,20 +369,6 @@ export class UI {
   notifyWaiting(link: string): void {
     this.waitLink = link;
     this.render();
-  }
-
-  /**
-   * 中途断连界面（服务器关房 / 网络断 / 20 分钟无操作被踢）。
-   * 重新打开房间链接即可凭原座位回来（playerKey 在 localStorage 里）。
-   */
-  private netClosedHtml(): string {
-    return `<div class="waiting fs-overlay"><div class="wcard fullscreen-panel fs-wait">
-      <div class="whero">异 人 杀</div>
-      <h1 class="wtitle">连接已断开</h1>
-      <div class="wsub2">与对局服务器的连接中断了（服务器关闭、网络中断，或长时间未操作被踢出）。点「重新连接」回到本局；座位凭据保存在本机，回来还是原来的座位。</div>
-      <button class="btn" id="ncreconnect">重新连接</button>
-      <button class="btn" id="nchome">返回大厅</button>
-    </div></div>`;
   }
 
   /** 等待界面：房间码 + 邀请链接（点击复制）+ 等待动画 */
@@ -652,20 +640,6 @@ export class UI {
       });
     }
 
-    if (bind('seats')) {
-      this.root.querySelectorAll<HTMLElement>('[data-heroskill]').forEach((el) => {
-        el.onclick = () => void this.onHeroSkill(el.dataset.heroskill!);
-      });
-      // 牌河按钮
-      this.root.querySelectorAll<HTMLElement>('.rail-left [data-z]').forEach((el) => {
-        el.onclick = () =>
-          this.openZoneViewer(
-            Number(el.dataset.zp) as PlayerId,
-            el.dataset.z as 'river' | 'grave' | 'banished',
-          );
-      });
-    }
-
     if (bind('top')) {
       const rulesBtn = this.root.querySelector<HTMLElement>('#rules');
       if (rulesBtn) rulesBtn.onclick = () => openRulebook();
@@ -702,6 +676,16 @@ export class UI {
     if (bind('gameover')) {
       const goHome = this.root.querySelector<HTMLButtonElement>('#gohome');
       if (goHome) goHome.onclick = () => this.goHome();
+      // 单人：再来一局（重开一局新种子）；联机：返回房间（重新进同一个房间码）
+      const again = this.root.querySelector<HTMLButtonElement>('#ovagain');
+      if (again)
+        again.onclick = () => {
+          if (this.solo) {
+            this.onRestart?.();
+            return;
+          }
+          location.reload();
+        };
     }
 
     if (bind('sidebar')) {
@@ -980,31 +964,6 @@ export class UI {
     return events;
   }
 
-  /** 终局横幅：胜利 / 败北（联机按视角） */
-  private statusHtml(p: PlayerId): string {
-    const st = this.st;
-    const ps = st.p[p];
-    const items: { label: string; tip: string; bad?: boolean }[] = [];
-    if (ps.armor > 0) items.push({ label: `护甲 ${ps.armor}`, tip: '受到伤害先扣护甲（破甲可跳过护甲）' });
-    if (ps.spellPower > 0) items.push({ label: `法强 +${ps.spellPower}`, tip: '法术强度：你的法术与装备伤害 +X' });
-    if (ps.cardDmgBonus > 0) items.push({ label: `聚能 +${ps.cardDmgBonus}`, tip: '聚能法杖累积：下一次卡牌伤害 +X，用掉即清零' });
-    if (ps.vuln > 0) items.push({ label: `易伤 ${ps.vuln} 层`, tip: '易伤：下一次受到的伤害 +X，用掉即归零，回合末清空', bad: true });
-    if (ps.dmgReduction) items.push({ label: '伤害 -50%', tip: '安如山：受到的伤害减半（向上取整）' });
-    if (ps.immuneSpell) items.push({ label: '免疫法术', tip: '空城计：免疫法术伤害' });
-    if (ps.noHeal) items.push({ label: '无法恢复', tip: '巫毒娃娃：无法回复生命', bad: true });
-    if (ps.swiftCharge) items.push({ label: '迅捷', tip: '下一次攻击不消耗灵能' });
-    if (ps.immuneTurn === st.turn) items.push({ label: '免疫伤害', tip: '慈悲渡魂灵刃：本回合免疫所有伤害' });
-    if (ps.freeCastTurn === st.turn) items.push({ label: '用牌免费', tip: '本回合使用卡不消耗灵能' });
-    if (ps.dmgBoostTurn === st.turn) items.push({ label: '受伤 +50%', tip: '魔气腾腾：本回合内下一次受到的伤害 +50%，用掉即失效', bad: true });
-    if (ps.ignoreBans) items.push({ label: '无视禁制', tip: '百无禁忌 / 英雄技能：本局无视全部禁制' });
-    if (ps.forbidPayback) items.push({ label: '禁制回伤', tip: '百无禁忌：本局使用禁制牌后对对方造成 3 点伤害' });
-    if (ps.nextTurnEnergyGain > 0) items.push({ label: `下回合 +${ps.nextTurnEnergyGain} 灵能`, tip: '回合开始回满后额外到账（交相辉映 / 不堕金云）' });
-    if (items.length === 0) return '';
-    return `<div class="buffs">${items
-      .map((b) => `<span class="buff ${b.bad ? 'bad' : ''}" title="${esc(b.tip)}">${b.label}</span>`)
-      .join('')}</div>`;
-  }
-
   /**
    * 等阶徽章（用户需求：不要「1/1/0」纯数字）：
    * 「法术 1 · 装备 1 · 状态 0」三枚分色小徽章，与卡牌类别色一致。
@@ -1015,62 +974,6 @@ export class UI {
       <span class="tchip equip">装备<b>${t.equip}</b></span>
       <span class="tchip status">状态<b>${t.status}</b></span>
     </span>`;
-  }
-
-  /**
-   * 玩家档案条（原"玩家条"）。
-   *
-   * 对战界面不铺立绘，身份只留 1:1 头像；状态栏单独一行压在档案上方，
-   * 只有真的有状态时才出现 —— 空的时候不占任何高度。
-   * 档案行只留 身份 / 生命灵能 / 数值 / 区域 / 技能 / 行动。
-   */
-  private playerBar(p: PlayerId, isBottom: boolean): string {
-    const st = this.st;
-    const ps = st.p[p];
-    const active = st.active === p && st.phase === 'play';
-    const hero = ps.hero;
-    const title = isHero(hero) ? heroDef(hero).title : '未选择英雄';
-    const status = this.statusHtml(p);
-    return `<div class="seatwrap ${isBottom ? 'me' : 'opp'}" data-seat="${p}">
-      ${
-        status
-          ? `<div class="statusline"><span class="slabel">状态栏</span>${status}</div>`
-          : ''
-      }
-      <div class="pbar seat ${isBottom ? 'bottom' : ''} ${active ? 'active' : ''}">
-      <div class="pwho">
-        ${this.avatarHtml(p)}
-        <div class="pmeta">
-          <div class="pname">${this.sideName(p)}${active ? '<span class="tag">行动中</span>' : ''}</div>
-          <div class="ptitle" title="${esc(this.heroTip(p))}">${hero ? `${esc(hero)} · ${esc(title)}` : '尚未绑定英雄'}</div>
-        </div>
-      </div>
-      <div class="pvitals" title="生命 ${ps.hp}/${ps.maxHp} · 灵能 ${ps.energy}">
-        ${this.hpBarHtml(p)}
-        ${this.energyHtml(p)}
-      </div>
-      <div class="pnums">
-        <span class="pn" title="${esc(this.atkTip(p))}"><b class="atk">${this.totalAtk(p)}</b><i>攻击</i></span>
-        ${this.tiersHtml(ps.tiers)}
-      </div>
-      <div class="pskills">
-        <span class="plabel">技能</span>
-        ${this.heroSkillBtnsHtml(p)}
-      </div>
-      ${
-        isBottom
-          ? ''
-          : `<div class="phandnote">手牌 ${ps.hand.length} · 保密</div>`
-      }
-      </div>
-    </div>`;
-  }
-
-  /** 某个人的墓地此刻有没有"能发动/待裁决"的余烬（右下角按钮高亮用） */
-  private graveHot(p: PlayerId): boolean {
-    const st = this.st;
-    if (st.emberReady.some((c) => st.p[p].grave.includes(c))) return true;
-    return this.engFor().freeEmber(p).length > 0;
   }
 
   /**
@@ -1091,109 +994,6 @@ export class UI {
     )}.png 就会自动显示"><span>${esc(hero ? hero.slice(0, 1) : '？')}</span></div>`;
   }
 
-  /** 生命条：数字压在条上，护甲用小字挂在后面 */
-  private hpBarHtml(p: PlayerId): string {
-    const ps = this.st.p[p];
-    const pct = Math.max(0, Math.min(100, (ps.hp / Math.max(1, ps.maxHp)) * 100));
-    const low = ps.hp <= ps.maxHp * 0.3 ? ' low' : '';
-    return `<div class="hpbar${low}" title="生命 ${ps.hp}/${ps.maxHp}${
-      ps.armor > 0 ? ` · 护甲 ${ps.armor}` : ''
-    }">
-      <span class="hpfill" style="width:${pct}%"></span>
-      <span class="hptxt"><b>${ps.hp}</b><em>/${ps.maxHp}</em>${
-        ps.armor > 0 ? `<s>甲 ${ps.armor}</s>` : ''
-      }</span>
-    </div>`;
-  }
-
-  /**
-   * 灵能槽（用户 2026-12-02：灵能以槽位形式显示，不要数字）。
-   * 上限 = 槽位总数；亮槽 = 当前可用；超出上限的灵能（gainEnergy 可攒）
-   * 用暖色溢出槽表示（最多画 4 枚，再多以 +n 收尾）。具体数值在悬停提示里。
-   */
-  private energyHtml(p: PlayerId): string {
-    const ps = this.st.p[p];
-    // 有效上限 = 基础上限 + 场上派生减益（【冰蟾毒息】）；见 GameState.effectiveEnergyMax
-    const energyMax = this.st.effectiveEnergyMax(p);
-    const max = Math.max(1, energyMax);
-    const lit = Math.min(ps.energy, max);
-    const over = Math.max(0, ps.energy - max);
-    const slots = Array.from({ length: max }, (_, i) => `<i class="eslot${i < lit ? ' on' : ''}"></i>`).join('');
-    const overSlots = Array.from({ length: Math.min(over, 4) }, () => '<i class="eslot over on"></i>').join('');
-    return `<div class="enrow" title="灵能 ${ps.energy}/${energyMax}（回合开始回满、回合结束清零；普通攻击也消耗 1 点，迅捷可免）">
-      <span class="elabel">灵能</span>
-      <span class="eslots">${slots}${overSlots}</span>${over > 4 ? `<span class="eover">+${over - 4}</span>` : ''}
-    </div>`;
-  }
-
-  /**
-   * 总攻击力 = 基础攻击力（含白起·浴血的加成）+ 武器攻击力。
-   *
-   * 用户 2026-10-21 裁定 R-72：两者**相加**，不再沿用 R-64 的"替换"。
-   * 决斗场面板要直接显示这个数字，否则玩家只能自己算。
-   */
-  private totalAtk(p: PlayerId): number {
-    const st = this.st;
-    const w = st.weaponOf(p);
-    const wAtk = w != null ? st.cards[w].atk : 0;
-    return st.p[p].baseAtk + heroAtkBonus(st, p) + wAtk;
-  }
-
-  /** 攻击力构成说明（悬停用）：基础 + 浴血 + 武器 = 总数 */
-  private atkTip(p: PlayerId): string {
-    const st = this.st;
-    const ps = st.p[p];
-    const w = st.weaponOf(p);
-    const h = heroAtkBonus(st, p);
-    const parts = [`基础 ${ps.baseAtk}`];
-    if (h > 0) parts.push(`浴血 +${h}`);
-    if (w != null) parts.push(`${st.name(w)} +${st.cards[w].atk}`);
-    return `总攻击力 = ${parts.join(' + ')} = ${this.totalAtk(p)}`;
-  }
-
-  /** 英雄面板的悬停提示：称号 + 全部技能（含主动/被动） */
-  private heroTip(p: PlayerId): string {
-    const st = this.st;
-    const name = st.p[p].hero;
-    if (!isHero(name)) return '未选择英雄（面板 3 攻 / 40 血）';
-    const d = heroDef(name);
-    const lines = d.skills.map((s) => `${s.name}${s.active ? '（主动）' : ''}${s.once ? '（限定）' : ''}：${s.desc}`);
-    return [`${name} · ${d.title}`, `攻 ${d.atk} / 血 ${d.hp}`, '', ...lines].join('\n');
-  }
-
-  /**
-   * 英雄技能按钮。
-   *
-   * 用户 2026-10-22：**不再标"主动/被动"**，所有技能只显示名字；
-   * 能发动就整枚按钮点亮（朱砂底），不能发动就是灰的。
-   * 被动/触发技没有 data-heroskill，点不动，但名字与说明仍常驻。
-   */
-  private heroSkillBtnsHtml(p: PlayerId): string {
-    const st = this.st;
-    const hero = st.p[p].hero;
-    if (!isHero(hero)) return '<span class="bempty">未绑定</span>';
-    const acts = new Map(heroActives(st, p).map((a) => [a.name, a]));
-    const mine = p === this.me;
-    const locked = this.pending != null || this.busy || this.resonanceBlocking;
-    return heroDef(hero)
-      .skills.map((s) => {
-        const a = acts.get(s.name);
-        if (!a) {
-          return `<button type="button" class="heroskill" title="${esc(s.name)}\n${esc(
-            s.desc,
-          )}"><span class="hskname">${esc(s.name)}</span></button>`;
-        }
-        const can = a.ok && mine && !locked;
-        const why = !mine ? '对手的技能，仅展示' : !a.ok ? a.why : locked ? '正在结算 / 等待响应' : '';
-        return `<button type="button" class="heroskill ${can ? 'ready' : ''}" data-heroskill="${esc(
-          a.name,
-        )}" title="${esc(a.desc)}${can ? '\n\n现在可以发动' : `\n\n（现在不能发动：${esc(why)}）`}" ${
-          can ? '' : 'disabled'
-        }><span class="hskname">${esc(a.name)}</span></button>`;
-      })
-      .join('');
-  }
-
   /** 点英雄技能按钮 */
   private async onHeroSkill(skill: string): Promise<void> {
     if (this.busy || this.pending) return;
@@ -1204,135 +1004,6 @@ export class UI {
     this.busy = true;
     this.render();
     this.net!.intent('hero', undefined, skill);
-  }
-
-  private canAttack(): boolean {
-    const st = this.st;
-    if (this.pending) return false;
-    /*
-     * 默认只有回合玩家能攻击；【青行灯】聚神是唯一例外。
-     * 注意这里必须用**自己**的资源算可用性 —— 以前直接用 st.active，
-     * 在对方回合会拿对手的灵能/次数来判断自己的按钮。
-     */
-    const p = this.me;
-    // 阶段 / 跳过出牌阶段（神净讨魔）/ 槐阴鬼：与 attack() 共用 core 的判定
-    if (attackBlockedReason(st, p) != null) return false;
-    if (st.active !== p && !canAttackOutOfTurn(st, p)) return false;
-    // 空手也能攻击：英雄本体有攻击力（wiki 9.1「英雄普通攻击」）
-    // 次数口径与引擎共用 core/rules.attackLimit（细风扶柳剑 / 狂暴 / 临时加成）
-    if (st.p[p].attacksUsed >= attackLimit(st, p)) return false;
-    return st.p[p].swiftCharge || st.p[p].energy >= 1;
-  }
-
-  /**
-   * 场上单排格阵（用户 2026-12-03 二次定稿）：
-   * 整个战场两排 —— 上排对手、下排我方；每排 10 格，
-   * 正中间一道竖线分开「装备区（左 5 格）」与「状态区（右 5 格）」。
-   * 格子大小 = 卡图比例；装备/状态各从自己的区首格开始摆放，
-   * 超过 5 张时自动向后挤（不丢牌，只是越过中线）。
-   *
-   * 点击任意场上卡 → 左侧悬浮完整卡图；
-   * 场上装备的主动技仍是「发动」小按钮（data-active）。
-   */
-  private fieldHtml(p: PlayerId, mine: boolean): string {
-    const st = this.st;
-    const fs = st.p[p].field;
-    const equips = fs.filter((c) => st.category(c) === 'equip');
-    const statuses = fs.filter((c) => st.category(c) === 'status');
-    const others = fs.filter((c) => st.category(c) !== 'equip' && st.category(c) !== 'status');
-
-    const cell = (c: CardId): string => {
-      const sub = st.sub(c);
-      const cat = st.category(c);
-      const isStatus = cat === 'status';
-      const dur = isStatus ? `${st.cards[c].dur}回合` : `${Math.max(0, st.cards[c].dur)}耐`;
-      const atk = st.cards[c].atk ? ` ${st.cards[c].atk}攻` : '';
-      const active = ACTIVES[st.name(c)];
-      const fusedActive = (st.cards[c].fused ?? []).map((n) => ACTIVES[n]).find((d) => d != null);
-      const def = active ?? fusedActive;
-      let act = '';
-      if (mine && def) {
-        const chk = canUseActive(st, p, c, null);
-        const used =
-          !def.repeatable &&
-          (st.cards[c].activeTurn === st.turn ||
-            Object.values(st.cards[c].fusedActTurn ?? {}).includes(st.turn));
-        const ok = chk.ok && !this.busy && !this.pending && !this.resonanceBlocking;
-        const limit = def.repeatable ? '可反复发动' : '一回合一次';
-        const tip = ok ? `${def.label}（${limit}）\n\n${st.def(c).text}` : esc(chk.why);
-        act = `<span class="act ${ok ? 'on' : 'off'}" ${ok ? `data-active="${c}"` : ''} title="${tip}">${used ? '已用' : '发动'}</span>`;
-      }
-      const juezhiReady =
-        mine && st.name(c) === '爵制' && !!act.includes('act on') && !this.busy && !this.pending;
-      const seal = cat === 'equip' ? '装' : isStatus ? '态' : '卡';
-      return `<div class="fcell type-${cat} ${subClass(sub)}${juezhiReady ? ' juezhi-ready' : ''}" data-fieldcard="${c}" title="${esc(st.def(c).text)}">
-        ${cardImgHtml(st.name(c), 'cimg', true)}
-        <span class="fseal">${seal}</span>
-        <span class="fstats">${esc(sub)}${atk} · ${dur}</span>
-        ${act}
-      </div>`;
-    };
-
-    // 左右两区各 5 格：装备从左往右，状态从中线往右；其他类别跟在状态后面
-    const left: string[] = equips.map(cell);
-    const right: string[] = [...statuses, ...others].map(cell);
-    while (left.length < 5) left.push('<div class="fcell emptycell"></div>');
-    while (right.length < 5) right.push('<div class="fcell emptycell"></div>');
-
-    return `<div class="fgrid">
-      <div class="fzonegrid fzone-equip">${left.join('')}</div>
-      <div class="fdivider" role="separator" aria-label="装备区与状态区分界"><i></i></div>
-      <div class="fzonegrid fzone-status">${right.join('')}</div>
-    </div>`;
-  }
-
-  /**
-   * 手牌卡（图像化重构）：整张真卡图 + 费用角标 + 状态角标。
-   * 卡图本身就是完整卡面（文字 / 数值 / 勾玉都在图里），
-   * 看不清时点卡 → 左侧悬浮完整卡图（openCardDock）。
-   */
-  private cardHtml(c: CardId, p: PlayerId, canAct: boolean, idx = 0, total = 1): string {
-    const st = this.st;
-    const d = st.def(c);
-    const cost = costOf(st, p, c);
-    const costTxt =
-      cost.cost === 0
-        ? '<span class="cost free">免费</span>'
-        : `<span class="cost">${cost.cost} 灵能</span>`;
-
-    let enabled: boolean;
-    let tip: string;
-    let extra = '';
-
-    if (this.pending) {
-      // 连锁响应中：只有真正合法的牌可点
-      const opt = this.pending.ctx.options.find((o) => o.card === c);
-      enabled = !!opt;
-      tip = opt ? `${opt.hint}\n\n${d.text}` : `此刻不能连锁这张牌\n\n${d.text}`;
-      if (opt) extra = 'responsive';
-    } else {
-      const chk = canPlay(st, p, c);
-      enabled = chk.ok && canAct;
-      tip = chk.ok ? d.text : chk.why;
-      // 时机类卡（卸力/无效无效等）主动打出时永远是灰的，标注原因
-      const tm = timingOf(d.name);
-      if (!tm.proactive) extra = 'timing';
-      // 效果尚未实现的卡，右上角标"未实现"
-      if (!IMPLEMENTED.has(d.name)) extra = (extra ? extra + ' ' : '') + 'todo';
-    }
-
-    // 扇形手牌：按「距手牌中央的位次」给每张卡编号，
-    // 旋转 / 下沉 / 重叠都由 CSS 的 --i / --n 计算，hover 时抬起转正。
-    const mid = (total - 1) / 2;
-    const off = idx - mid;
-
-    return `<div class="card imgcard type-${st.category(c)} ${subClass(d.sub)} ${enabled ? '' : 'disabled'} ${extra}" data-play="${enabled ? c : ''}" data-card="${c}"
-                 draggable="${enabled && !this.pending ? 'true' : 'false'}"
-                 style="--i:${idx};--off:${off.toFixed(2)}"
-                 title="${esc(tip)}">
-      ${cardImgHtml(d.name, 'cimg', true)}
-      ${costTxt}
-    </div>`;
   }
 
   /** 右键（桌面）/ 长按（手机）也走左侧悬浮卡图 —— 入口统一 */
@@ -1421,20 +1092,6 @@ export class UI {
     if (!this.handOpen) return;
     this.handOpen = false;
     this.render();
-  }
-
-  /** 收起态的右下角小牌叠（卡背小叠 + 张数），点击展开 */
-  private handMiniHtml(viewHand: CardId[]): string {
-    const n = viewHand.length;
-    const layers = Math.min(n, 5);
-    const stack = Array.from(
-      { length: layers },
-      (_, i) => `<i style="--i:${layers - 1 - i}"></i>`,
-    ).join('');
-    return `<div class="handmini" title="点击展开手牌">
-      <span class="hmstack">${stack}</span>
-      <span class="hminfo"><b>${n}</b><i>手牌</i></span>
-    </div>`;
   }
 
   /**
@@ -1609,191 +1266,7 @@ export class UI {
     }
   }
 
-  /**
-   * 战报美化：
-   *  - P0/P1 → 先手/后手；等阶三连「1/1/0」→ 分色徽章「法术1 装备1 状态0」
-   *  - 卡名【…】做成纸签、关键字加粗
-   *  - 按内容分色：伤害 / 恢复 / 出牌 / 抽牌 / 弃置 / 灵能 / 升阶
-   *  - 卷首固定「战报」页眉，行首有墨点时间线，最新一条轻微强调
-   */
-  private logHtml(): string {
-    const rows = this.st.log;
-    const lines = rows
-      .map((raw, i) => {
-        // 引擎的回合分隔/终局行以 \n 开头（`\n─── 第 N 回合…`），先剥掉再判类型
-        const l = this.cnLog(raw).replace(/^\n+/, '');
-        const head = l.startsWith('───') || l.startsWith('===');
-        if (head) {
-          // ─── 第 1 回合 · 先手 ─── → 去掉装饰线，改成居中徽章
-          const inner = esc(l.replace(/^[─=\s]+|[─=\s]+$/g, ''));
-          return `<div class="l head"><span class="turnbadge">${inner}</span></div>`;
-        }
-        let cls = '';
-        if (l.includes('伤害')) cls = 'dmg';
-        else if (/恢复|治疗|回血/.test(l)) cls = 'heal';
-        else if (/对局开始|游戏结束|终局|初始等阶/.test(l)) cls = 'notice';
-        else if (/打出|发动|使用/.test(l)) cls = 'play';
-        else if (/抽到|抽 \d|摸牌|摸 \d/.test(l)) cls = 'draw';
-        else if (/弃置|破坏|除外|放入墓地|进墓地/.test(l)) cls = 'mute';
-        else if (/灵能/.test(l)) cls = 'energy';
-        else if (/升阶/.test(l)) cls = 'tier';
-        if (i === rows.length - 1) cls += ' last';
-        let h = esc(l);
-        h = prettyTiersHtml(h);
-        h = h.replace(/【([^】]+)】/g, '<span class="lcard">【$1】</span>');
-        h = h.replace(KWD_RE, '<b class="kwb">$1</b>');
-        return `<div class="l ${cls}">${h}</div>`;
-      })
-      .join('');
-    return `<div class="loghead"><span>战 报</span><i>${
-      this.st.gameOver != null ? '终局' : `第 ${this.st.turn} 回合`
-    }</i></div><div class="loginner">${lines}<div class="logend">— 待 续 —</div></div>`;
-  }
-
-  private chainHtml(): string {
-    const st = this.st;
-    if (st.chain.length === 0) return `<div class="empty">连锁为空</div>`;
-    return [...st.chain]
-      .reverse()
-      .map(
-        (l) =>
-          `<div class="link ${l.negated ? 'neg' : ''}">${esc(l.name)}<br><span class="meta"><span class="spd">速 ${l.speed}</span>${this.shortName(l.caster)}${l.negated ? ' · 已无效' : ''}</span></div>`,
-      )
-      .join('');
-  }
-
-  /**
-   * 对方思考中（联机）—— 用户 2026-10-22：
-   * 对方正在答题（要不要响应 / 选目标…）期间**常驻**显示，直到对方放弃或响应、
-   * 下一帧状态到来才消失。此前这段时间界面静止、点了还弹「引擎正在结算」，
-   * 玩家会以为自己卡死了；说清「是对方在想」就没有这个误会。
-   */
-  private thinkingBar(): string {
-    if (!this.net) return '';
-    if (this.solo && this.aiPlanning) {
-      return `<div class="respbar wait solo-thinking">
-        <div class="ri"><b>玄机 AI 正在思考</b><span>正在分析局面、选择动作与响应，稍候就好</span></div>
-      </div>`;
-    }
-    if (this.thinking == null || this.thinking === this.me) return '';
-    const title = this.solo ? '玄机 AI 正在思考' : '对方思考中';
-    const sub = this.solo ? '正在决定如何应对，稍候就好' : '对方正在决定是否响应，稍候就好';
-    return `<div class="respbar wait">
-      <div class="ri"><b>${title}</b><span>${sub}</span></div>
-    </div>`;
-  }
-
-  /**
-   * 响应提示条：告诉你是谁在响应、可以点哪些牌。
-   *
-   * 两种来源写法必须不同（`ResponseCtx.window` 区分）：
-   *  - 连锁：有一张牌正等着结算，说的是"能不能接这个速度"
-   *  - 时点：连锁是空的，说的是"现在正是回合开始/弃牌阶段结束前…"
-   */
-  private responseBar(): string {
-    const pr = this.pending!;
-    const st = this.st;
-    const win = pr.ctx.window;
-    const last = st.chain[st.chain.length - 1];
-    const who = last ? `${this.shortName(last.caster)} 的【${last.name}】` : '上一张牌';
-    const lead = win
-      ? `<b>⏱ ${esc(win.label)}</b>
-        <span>${this.sideName(pr.p)}可以在此发动速攻/反制法术或场上装备的触发式响应</span>`
-      : `<b>⚡ 时机触发</b>
-        <span>${esc(who)}等待结算 —— ${this.sideName(pr.p)}可以连锁</span>`;
-    const opts = pr.ctx.options;
-    return `<div class="respbar">
-      <div class="ri">${lead}</div>
-      <div class="ropts">
-        ${opts
-          .map(
-            (o) =>
-              `<button class="rchip" data-resp="${o.card}">${
-                // 场上装备的触发式响应：不花灵能、不换区域，和"从手牌打出"不是一回事，
-                // 玩家必须一眼能分辨（否则会以为点了要付费/会消耗手牌）
-                o.source === 'field' ? '<span class="tag">场上</span>' : ''
-              }${esc(o.name)}<span>${esc(o.hint)}</span></button>`,
-          )
-          .join('')}
-      </div>
-      <button class="btn" id="pass">${win ? '放弃发动' : '放弃响应'}</button>
-    </div>`;
-  }
-
   // -------------------------------------------------------------- 交互
-
-  /**
-   * 牌河按钮（留在各自的玩家面板里 —— 共鸣卡挂在牌河上，属于"这个人的东西"）。
-   *
-   * 两种"亮"：
-   *  - 被事件吵醒的条件型共鸣（`st.resonReady`）→ 按钮高亮，等玩家裁决
-   *  - 无条件型共鸣（`eng.freeResonance`）      → 按钮高亮，进查看器可点「发动」
-   *
-   * 墓地/除外区是**公开信息**（双方都能点开看），用户 2026-10-22 要求
-   * 统一收进右下角、双方对称摆放 —— 见 `dockZonesHtml`。
-   */
-  private riverBtnHtml(p: PlayerId): string {
-    const st = this.st;
-    // 牌河保密：对手是否有可发动的共鸣也不该亮出来，只对本方高亮
-    const mine = p === this.me;
-    const readyR = mine && st.resonReady.some((c) => st.p[p].river.includes(c));
-    const freeR = mine && this.engFor().freeResonance(p).length > 0;
-    const hot = readyR || freeR;
-    return `<div class="zones river-zone" data-seat="${p}">
-      <button class="zbtn ${hot ? 'hot' : ''}" data-z="river" data-zp="${p}" title="${mine ? '牌河：点击查看，可发动的共鸣卡会高亮' : '对方牌河：内容保密，仅公开数量；点击查看'}">
-        <span class="river-mark" aria-hidden="true">河</span>
-        <span class="river-copy"><small>${mine ? '我方' : '对方'}</small><b>牌河</b></span>
-        <span class="zn">${st.p[p].river.length}</span>
-        ${hot ? `<span class="zbadge">${readyR ? '待裁决' : '可发动'}</span>` : ''}
-      </button>
-    </div>`;
-  }
-
-  /** 右侧牌堆：只展示卡背与真实剩余张数，不提供查看/排序等不存在的操作。 */
-  private deckPileHtml(p: PlayerId, mine: boolean): string {
-    const n = this.st.p[p].deck.length;
-    return `<div class="deckpile deckpn ${mine ? 'mine' : 'opp'}" data-seat="${p}" title="${mine ? '我方' : '对方'}牌堆剩余 ${n} 张">
-      <span class="deckpile-label">${mine ? '我方' : '对方'}</span>
-      <span class="deckpile-art" aria-hidden="true"><i></i><i></i><i></i></span>
-      <b>${n}</b><small>牌堆</small>
-    </div>`;
-  }
-
-  /**
-   * 右下角：墓地 / 除外区，**双方各一套**（用户 2026-10-22）。
-   *
-   * 墓地和除外区都是公开信息 —— 对手的也该点得开（余烬能发动、战报要审计）。
-   * 之前只在各自玩家面板里放小按钮，对手那套挤在窄栏里几乎看不见。
-   * 现在：我方在上（墓地大、除外小），对方在下（同样对称，字号小一号）。
-   */
-  private dockZonesHtml(): string {
-    const st = this.st;
-    const me = this.me;
-    const opp = other(me);
-    const hot = this.graveHot(me);
-    const z = (
-      p: PlayerId,
-      zone: 'grave' | 'banished',
-      cls: string,
-      label: string,
-      n: number,
-      tip: string,
-      badge = '',
-    ): string =>
-      `<button class="dtzone ${cls}" data-z="${zone}" data-zp="${p}" title="${esc(tip)}">${
-        badge ? `<span class="zbadge">${badge}</span>` : ''
-      }<span class="dzk">${label}</span><b>${n}</b></button>`;
-    return `<div class="dtzones">
-      <div class="dtzones-main">
-        ${z(me, 'grave', `grave${hot ? ' hot' : ''}`, '墓地', st.p[me].grave.length, '我方墓地：余烬卡可从这里发动，点击查看', hot ? '可发动' : '')}
-        ${z(me, 'banished', 'banish', '除外', st.p[me].banished.length, '我方除外区：被放逐的牌，点击查看')}
-      </div>
-      <div class="dtzones-other">
-        ${z(opp, 'grave', 'ograve', '对方墓地', st.p[opp].grave.length, '对方墓地（公开信息）：点击查看')}
-        ${z(opp, 'banished', 'obanish', '对方除外', st.p[opp].banished.length, '对方除外区（公开信息）：点击查看')}
-      </div>
-    </div>`;
-  }
 
   /**
    * 区域查看器：弹窗列出该区域全部牌（牌河 / 墓地 / 除外区）。
@@ -1951,29 +1424,6 @@ export class UI {
         else void this.onFreeResonance(c);
       };
     });
-  }
-
-  /**
-   * 共鸣 / 余烬提示条：告诉玩家它醒了、可以干什么。
-   *
-   * 两者共用 `askResonance` 一个询问通道（`ResonCtx.kind` 区分来源），
-   * 但**醒着的位置不同** —— 说错位置玩家会找不到那张牌。
-   */
-  private resonanceBar(): string {
-    const pr = this.resonPending!;
-    const isEmber = pr.ctx.kind === 'ember';
-    return `<div class="respbar reson ${isEmber ? 'ember' : ''}">
-      <div class="ri">
-        <b>${isEmber ? '🔥 余烬触发' : '✨ 共鸣触发'}</b>
-        <span>${this.sideName(pr.ctx.owner)}${isEmber ? '墓地' : '牌河'}里的【${esc(pr.ctx.name)}】醒了</span>
-      </div>
-      <div class="ropts">
-        <span class="rhint">${esc(pr.ctx.prompt)}</span>
-      </div>
-      <button class="btn primary" id="reson-go">发动</button>
-      <button class="btn" id="reson-pass">放弃</button>
-      <span style="font-size:11.5px;color:#8b93a7">将入联锁，速度 1</span>
-    </div>`;
   }
 
   private resolveResponse(c: CardId | null): void {
@@ -2467,11 +1917,17 @@ export class UI {
           const cls = cat === '法术' ? 'spell' : cat === '装备' ? 'equip' : 'status';
           const glyph = cat === '法术' ? '法' : cat === '装备' ? '装' : '状';
           const tip = cat === '法术' ? '吟唱 / 速攻 / 反制' : cat === '装备' ? '武器 / 宝具' : '增益 / 减益';
+          // 升阶后预览：新等阶的卡框颜色 + 等阶点，玩家先看到结果再选
+          const next = Number(up[3]);
           return `<button type="button" class="opt tieropt ${cls}" data-i="${i}">
             <span class="tierico" aria-hidden="true">${glyph}</span>
             <span class="tiertitle">${cat}等阶</span>
             <span class="tiernums"><b>${up[2]}</b><em>→</em><b>${up[3]}</b></span>
             <span class="tiertip">${tip}</span>
+            <span class="tierpreview ${cls}" aria-hidden="true">
+              <i>${Array.from({ length: next }, () => '<span></span>').join('')}</i>
+              <em>${next} 阶卡框</em>
+            </span>
           </button>`;
         }
         const river = o.match(/^从牌河取\s*1\s*张（剩\s*(\d+)）$/);
@@ -2492,7 +1948,6 @@ export class UI {
         return `<button type="button" class="opt" data-i="${i}">${esc(o)}</button>`;
       };
 
-      const title = /抽牌/.test(ctx.title) ? '抽牌后' : prettyTiers(ctx.title);
       const tierNote = hasUpgrade
         ? hasRiver
           ? '选一类升阶，或从牌河取一张'
@@ -2537,11 +1992,18 @@ export class UI {
       box.innerHTML = `
         <div class="mhead">
           <h3>${esc(headTitle)}</h3>
-          ${isTier && inDraw ? '<button type="button" class="mhide" id="mhide" aria-label="收起弹窗查看战场" title="收起弹窗查看战场">▾</button>' : ''}
+          ${
+            isTier && inDraw
+              ? `<button type="button" class="mhide" id="mhide" title="收起弹窗，先看战场（随时可展开）">
+                  <span>收起看战场</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+                </button>`
+              : ''
+          }
         </div>
         ${
           isTier
-            ? `${heroBand}<div class="tierstate">${this.tiersHtml(t)}<span>${esc(this.sideName(p))} · ${esc(title)} · ${esc(tierNote)}</span></div>`
+            ? heroBand
             : '<div class="sub">选择一个</div>'
         }
         <div class="opts${isTier ? ' tieropts' : ''}">${ctx.options.map(optHtml).join('')}</div>

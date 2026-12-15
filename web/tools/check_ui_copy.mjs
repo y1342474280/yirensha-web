@@ -25,14 +25,18 @@ function walk(dir, out = []) {
   return out;
 }
 
-const files = [resolve(root, 'index.html'), ...walk(resolve(root, 'src/ui'))];
+const files = [resolve(root, 'index.html'), resolve(root, 'src/main.ts'), ...walk(resolve(root, 'src/ui'))];
 const hits = [];
 for (const f of files) {
   const text = readFileSync(f, 'utf8');
   const lines = text.split('\n');
+  const lower = lines.map((l) => l.toLowerCase());
   lines.forEach((line, i) => {
+    // 存储键名 / 调试句柄不是玩家可见文案：该行加 `ui-copy-allow` 显式豁免
+    if (line.includes('ui-copy-allow')) return;
     for (const b of BANNED) {
-      if (line.includes(b.word)) hits.push(`${f.slice(root.length + 1)}:${i + 1}  ${b.word}（${b.why}）`);
+      // 大小写不敏感：kapai / Kapai 同样算内部代号
+      if (lower[i].includes(b.word.toLowerCase())) hits.push(`${f.slice(root.length + 1)}:${i + 1}  ${b.word}（${b.why}）`);
     }
   });
 }

@@ -127,6 +127,31 @@
   background: linear-gradient(180deg, transparent 0%, rgba(5, 9, 15, .62) 18%, rgba(5, 9, 15, .93) 46%, rgba(5, 9, 15, .97) 100%);
 }
 .hero-panel.me { border-color: rgba(88, 183, 166, .24); }
+/* 同英雄对局：左上角「我 / 敌」角标 + 暖冷边框区分，不靠镜像同图辨认 */
+.hero-panel .hp-flag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(88, 183, 166, .55);
+  background: rgba(6, 14, 20, .72);
+  color: #9fe0d5;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none;
+}
+.hero-panel.opp { border-color: rgba(201, 85, 63, .26); }
+.hero-panel.opp .hp-flag {
+  border-color: rgba(201, 85, 63, .6);
+  background: rgba(20, 8, 8, .72);
+  color: #eda294;
+}
 .hero-panel.active {
   border-color: rgba(217, 180, 106, .46);
   box-shadow: 0 0 0 1px rgba(217, 180, 106, .12), inset 0 0 26px rgba(217, 180, 106, .05);
@@ -141,6 +166,8 @@
   font-size: 11px;
   letter-spacing: .12em;
   color: rgba(220, 226, 238, .7);
+  /* 评审 P1：平板 180px 角色卡里「我方」曾被挤成两行 —— 侧标一律不折行 */
+  white-space: nowrap;
 }
 .hp-side .tag { display: inline-flex; }
 .hp-hero {

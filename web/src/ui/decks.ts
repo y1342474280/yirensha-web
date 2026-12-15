@@ -50,7 +50,7 @@ interface DeckFile {
   decks: SavedDeck[];
 }
 
-const LS_KEY = 'kapaiDecks.v1';
+const LS_KEY = 'kapaiDecks.v1'; // ui-copy-allow: 本地存储键名，玩家不可见
 
 /** 卡池滚动位置：关掉面板再打开时接着看（只活在本次页面，不落盘） */
 let lastPoolScroll = 0;
@@ -1228,6 +1228,7 @@ class DeckManager {
           ${this.filtersHtml()}
           <div class="dklist">${this.mobilePoolHtml()}</div>
         </div>
+        <div class="dkmore" id="dkmore" aria-live="polite"></div>
         <div class="dkmbottombar">
           <button class="dkbtn dkmprimary" id="dkmdone">完成</button>
         </div>
@@ -1243,6 +1244,22 @@ class DeckManager {
     this.bindPool();
     const list = this.root.querySelector<HTMLElement>('.dklist');
     if (list) list.scrollTop = listTop;
+    /*
+     * 「还有 N 张」：底栏是流内元素，但列表可视区放不下全部卡时，
+     * 只靠渐隐看不出还剩多少。这里按实际被藏住的卡数更新提示条，
+     * 滚到底部自动消失（评审 P1：底部压住第二行的替代方案）。
+     */
+    const more = this.root.querySelector<HTMLElement>('#dkmore');
+    if (list && more) {
+      const syncMore = (): void => {
+        const bottom = list.scrollTop + list.clientHeight;
+        const hidden = [...list.children].filter((el) => (el as HTMLElement).offsetTop >= bottom - 4).length;
+        more.classList.toggle('on', hidden > 0);
+        more.textContent = hidden > 0 ? `还有 ${hidden} 张 · 向下滚动查看` : '';
+      };
+      list.addEventListener('scroll', syncMore, { passive: true });
+      syncMore();
+    }
   }
 
   /** 主卡组按卡名合并成行（和桌面端的牌堆一致，只是操作不同） */
@@ -2145,7 +2162,7 @@ const kwd = (text: string): string => esc(text).replace(KWD_RE, '<b class="kwb">
 
 // ---------------------------------------------------------------- 收藏
 
-const FAV_KEY = 'kapaiFavs.v1';
+const FAV_KEY = 'kapaiFavs.v1'; // ui-copy-allow: 本地存储键名，玩家不可见
 
 function loadFavs(): Set<number> {
   try {

@@ -3,7 +3,6 @@
  *
  * 拆分是为了可维护（token / 基础 / 组件 / 页面 / 响应式），
  * 线上仍只请求一个文件；worker 的 /paper-theme.css 路由不用改。
- * legacy.css 是旧版回退主题，作为 esbuild text 资源进 bundle，不参与拼接。
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -12,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = resolve(root, 'src/ui/styles');
 const files = readdirSync(dir)
-  .filter((f) => f.endsWith('.css') && f !== 'legacy.css')
+  .filter((f) => f.endsWith('.css'))
   .sort();
 
 const chunks = files.map((f) => {

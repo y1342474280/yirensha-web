@@ -511,6 +511,12 @@ const html = `
           </div>
         </section>
       </div>
+      <aside class="rbaside" aria-label="本页词条边注">
+        <h4>本页词条</h4>
+        ${quickKwHtml}
+        <p>点词条直接跳到解释；完整列表在「词条词典」。</p>
+        <button type="button" class="rbmore" data-tabgo="terms">打开词条词典</button>
+      </aside>
     </div>
 
     <div class="rbpage hide" id="rbpage-terms">

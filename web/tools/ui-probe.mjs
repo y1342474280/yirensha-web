@@ -75,7 +75,4 @@ if (await page.locator('[data-z="grave"][data-zp="0"]').count()) {
 }
 
 console.log('errors:', errors.slice(0, 8));
-await page.goto(base + '?ui=legacy');
-await page.waitForTimeout(700);
-await page.screenshot({ path: 'shots/ui/probe-6-legacy.png' });
 await browser.close();

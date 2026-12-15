@@ -6,6 +6,9 @@
   .hero-panel { padding: 7px 8px; }
   .hero-panel .pavatar { width: 36px; height: 36px; }
   .hp-hero { font-size: 12px; }
+  /* 180px 窄角色卡：隐藏「行动」小标（边框/光效已表明行动方），「我方」不再折行或截断 */
+  .hp-side .tag { display: none; }
+  .hp-side { letter-spacing: .04em; }
   .hp-hp b { font-size: 20px; }
   .hp-skills .heroskill { min-height: var(--tap); font-size: 10px; }
   .piles { gap: 3px; }
