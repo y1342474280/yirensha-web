@@ -104,6 +104,16 @@ function fresh(): { eng: Engine; io: SnapIO } {
   return { eng, io };
 }
 
+/**
+ * 把运势骰子钉死，让「成功支」剧本可复现。
+ *
+ * 只改当前测试引擎实例的 `d6`，不碰洗牌用的 `range`，
+ * 因此不会影响牌堆顺序；卡效里的运势判定会稳定命中同一支。
+ */
+function rigDice(eng: Engine, value: number): void {
+  eng.st.rng.d6 = () => value;
+}
+
 function give(eng: Engine, p: PlayerId, name: string, n = 1): CardId[] {
   const st = eng.st;
   const out: CardId[] = [];
@@ -477,6 +487,47 @@ export async function pilotSnapshots(): Promise<ScenarioSnap[]> {
     const [f] = give(eng, 0, '否极泰来');
     await eng.playCard(f);
     out.push(snap('否极泰来·主效果（运势判定 + 回响回手）', eng, io));
+  }
+
+  // ---------------------------------------------------------------- 运势成功支
+  // 四张运势卡各补一条「骰面固定 6」的剧本：否则基线永远只录到失败支，
+  // 成功支的实现被改坏也不会有人发现。
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].hp = 30;
+    rigDice(eng, 6);
+    const [x] = give(eng, 0, '福运昌隆');
+    await eng.playCard(x);
+    out.push(snap('福运昌隆·成功支（运势 6：回 6 + 引渡）', eng, io));
+  }
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    rigDice(eng, 6);
+    give(eng, 0, '无名剑');
+    const [x] = give(eng, 0, '福祸相依');
+    await eng.playCard(x);
+    out.push(snap('福祸相依·成功支（运势 6：抽 2）', eng, io));
+  }
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].hp = 30;
+    eng.st.p[1].hp = 30;
+    rigDice(eng, 6);
+    const [x] = give(eng, 0, '兼相爱');
+    await eng.playCard(x);
+    out.push(snap('兼相爱·成功支（运势 6：额外抽 1 + 灵能）', eng, io));
+  }
+  {
+    const { eng, io } = fresh();
+    eng.st.p[0].energy = 9;
+    eng.st.p[0].hp = 25;
+    rigDice(eng, 6);
+    const [x] = give(eng, 0, '否极泰来');
+    await eng.playCard(x);
+    out.push(snap('否极泰来·成功支（运势 6：回 15 + 抽 2）', eng, io));
   }
 
   return out;
