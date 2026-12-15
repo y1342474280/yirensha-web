@@ -114,6 +114,13 @@ export interface AttackResolvedCtx {
 export interface PassiveDef {
   /** 场上说明（原 EFFECTS 里那些 `async 卡名({ st }) { st.say(...) }` 的占位） */
   text?: string;
+  /**
+   * 在场上时对**持有者有效灵能上限**的修正（【冰蟾毒息】「灵能上限减1」）。
+   *
+   * 由 `GameState.energyMaxMod` 在派生有效上限时逐张累加，引擎负责
+   * "被无效 / 状态免疫"的过滤；牌离场自然不再贡献。
+   */
+  energyMaxMod?: (st: GameState, card: CardId) => number;
   /** 攻击伤害结算完毕 */
   onAttackResolved?: (a: AttackResolvedCtx) => void;
 }

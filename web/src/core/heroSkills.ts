@@ -762,7 +762,7 @@ export function heroPostEnergy(eng: Engine, p: PlayerId): void {
   const st = eng.st;
   if (!hasHeroSkill(st, p, '长鲸')) return;
   st.restoreEnergy(p, 1);
-  st.say(`【长鲸】回合结束后恢复 1 点灵能（回合外可用）→ ${st.p[p].energy}/${st.p[p].energyMax}`);
+  st.say(`【长鲸】回合结束后恢复 1 点灵能（回合外可用）→ ${st.p[p].energy}/${st.effectiveEnergyMax(p)}`);
 }
 
 /** 殚精这次会给这张牌什么效果（询问框里要用） */

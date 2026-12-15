@@ -4541,7 +4541,7 @@ export const LEGACY_TRIGGERS: Record<string, TriggerDef> = {
     run: async ({ st, p }) => {
       st.draw(p, 1);
       st.restoreEnergy(p, 1);
-      st.say(`【节制】弃置手牌 → 抽 1 张牌，恢复 1 点灵能 → ${st.p[p].energy}/${st.p[p].energyMax}`);
+      st.say(`【节制】弃置手牌 → 抽 1 张牌，恢复 1 点灵能 → ${st.p[p].energy}/${st.effectiveEnergyMax(p)}`);
     },
   },
 

@@ -2332,6 +2332,29 @@ console.log('\n【余烬 · 无畏：付不起 4 生命时不亮（hp<0 却不�
   eq('无畏：10 - 4 = 6 血（免疫该伤害）', eng.st.p[0].hp, 6);
   eq('无畏：此牌已除外', eng.st.cards[ww].zone, 'banished');
 }
+{
+  /*
+   * 现状记录（**未修**，待规则口径）：致命伤害挡不住。
+   *
+   * 卡面写「受到伤害时…免疫该伤害」，字面上致命一击也该能免；但引擎的
+   * `flushEmber` 在 `gameOver != null` 后只放行 `fatal` 监听（那是【生死簿】
+   * 的替换式时点），`damage` 余烬一律跳过。无畏挂的是 `damage`，所以致命
+   * 伤害下它不会被问。
+   *
+   * 这条断言固化的是**当前行为**，不是卡面语义；改口径时（把无畏迁到
+   * `fatal`，并处理与 `damage` 的双问）必须同步改这里。
+   */
+  const { eng, io } = fresh();
+  const ww = mint(eng, 0, '无畏');
+  eng.st.toGrave(ww);
+  eng.st.p[0].hp = 5;
+  io.resonYes = true;
+  await dealDamage(eng.st, io, 0, { kind: 'hero', player: 0 }, 6, { kind: 'spell' });
+  await eng.flushEmber();
+  eq('无畏（现状）：致命伤害已判负', eng.st.gameOver, 1);
+  eq('无畏（现状）：致命伤害不会问余烬', io.emberAsked.length, 0);
+  eq('无畏（现状）：此牌留在墓地', eng.st.cards[ww].zone, 'grave');
+}
 
 console.log('\n【余烬 · 真界起源·世界树：升最低阶 +1 灵能 +4 生命】');
 {
@@ -3454,6 +3477,50 @@ console.log('\n【灵能系 · 获得/恢复/回满 与各类灵能卡】');
     eng.st.refillEnergy(1);
     eq('冰蟾毒息：回合开始回满也按有效上限 1', eng.st.p[1].energy, 1);
   }
+  // 冰蟾毒息：两张叠加（卡面没写"唯一"，每张都在场上各 −1）
+  {
+    const { eng } = fresh();
+    const base = eng.st.effectiveEnergyMax(1);
+    const a = mint(eng, 0, '冰蟾毒息');
+    const b = mint(eng, 0, '冰蟾毒息');
+    eng.st.placeToField(a, 1);
+    eng.st.placeToField(b, 1);
+    eq('冰蟾毒息：两张叠加 → 有效上限 −2', eng.st.effectiveEnergyMax(1), Math.max(0, base - 2));
+  }
+  // 冰蟾毒息：被【共鸣·百辟刀】"无效一回合"的牌不提供效果（同 fieldHas 口径）
+  {
+    const { eng } = fresh();
+    const base = eng.st.effectiveEnergyMax(1);
+    const b = mint(eng, 0, '冰蟾毒息');
+    eng.st.placeToField(b, 1);
+    eq('冰蟾毒息：生效时上限 −1', eng.st.effectiveEnergyMax(1), base - 1);
+    eng.st.cards[b].mutedTurns = 1; // 百辟刀：还在场上，但不提供效果
+    eq('冰蟾毒息：被无效时上限回到基础值', eng.st.effectiveEnergyMax(1), base);
+    eng.st.cards[b].mutedTurns = 0;
+    eq('冰蟾毒息：无效结束后恢复 −1', eng.st.effectiveEnergyMax(1), base - 1);
+  }
+  // 冰蟾毒息：【众妙之门·玉中人】"自身不再受状态牌的效果影响" → 减益不算数
+  {
+    const { eng } = fresh();
+    const base = eng.st.effectiveEnergyMax(1);
+    const b = mint(eng, 0, '冰蟾毒息');
+    eng.st.placeToField(b, 1);
+    eq('冰蟾毒息：生效时上限 −1', eng.st.effectiveEnergyMax(1), base - 1);
+    eng.st.p[1].statusImmune = true;
+    eq('冰蟾毒息：玉中人免疫状态 → 上限回到基础值', eng.st.effectiveEnergyMax(1), base);
+  }
+  // 冰蟾毒息：持续回合归零送墓 → 减益自动回收
+  {
+    const { eng } = fresh();
+    const base = eng.st.effectiveEnergyMax(1);
+    const b = mint(eng, 0, '冰蟾毒息');
+    eng.st.placeToField(b, 1);
+    eng.st.cards[b].dur = 1;
+    eng.st.active = 1;
+    await eng.endTurn();
+    eq('冰蟾毒息：持续回合归零后进墓地', eng.st.cards[b].zone, 'grave');
+    eq('冰蟾毒息：耐久归零后有效上限回到基础值', eng.st.effectiveEnergyMax(1), base);
+  }
   // 轻雷落：8 伤害 + 连击恢复 1（恢复截断）。基础费用：星陨1+轻雷落1
   {
     const { eng, io } = fresh();
@@ -3789,17 +3856,18 @@ console.log('\n【第二十二轮 · 通用伤害批】');
   }
   {
     /*
-     * 非回合玩家响应时的连击判据（原 bug：读 `playedThisTurn.length > 1`，
-     * 那是**回合玩家**的出牌数，响应方会被对手的出牌数决定连击）。
-     * 现在读 playCard 在压栈前记下的 `comboBeforePush`：本回合此前出过牌即连击。
+     * 非回合玩家响应的连击判据（原 bug：读 `playedThisTurn.length > 1` 或
+     * `comboBeforePush`，两者都只记**回合玩家**，响应方被对手的出牌数决定
+     * 是否连击）。词条原文：「连击 = 打出这张牌之前使用过其他卡牌」，
+     * 判的是出牌者自己 → 现在读按玩家的 `comboBeforePushBy[p]`。
+     *
+     * 反例：本回合只有对手出过牌，响应方自己没出过 → 不连击、照常吃 5 伤。
      */
     const { eng, io } = fresh();
     eng.st.active = 1; // 对手回合
     const [p1card] = give(eng, 1, '星陨');
     io.targets.push({ kind: 'hero', player: 0 });
-    // P1 本回合已经打过 1 张牌（playedThisTurn 只记回合玩家）
     eng.st.p[1].energy = 2;
-    eng.st.active = 1;
     await eng.playCard(p1card, { actor: 1 });
     const [x] = give(eng, 0, '鲜血革命');
     eng.st.p[0].energy = 2;
@@ -3809,7 +3877,41 @@ console.log('\n【第二十二轮 · 通用伤害批】');
       window: 'activated',
       pointCtx: { actor: 1, detail: { card: p1card, name: '星陨' } },
     });
-    eq('鲜血革命：响应方连击按本回合此前出牌判定 → 免疫自伤', eng.st.p[0].hp, hp0);
+    eq('鲜血革命：响应方自己没出过牌 → 不连击，自己吃 5 伤', eng.st.p[0].hp, hp0 - 5);
+    eq('鲜血革命：响应方不连击时对方仍受 10', eng.st.p[1].hp, 30);
+  }
+  {
+    /*
+     * 正例：响应方本回合**自己**已经出过牌 → 连击。
+     * 与上一条对照，两组用例只差"响应方自己此前是否出过牌"这一个变量。
+     *
+     * 用两张【鲜血革命】是因为它是速攻牌，才能在别人的连锁里响应打出
+     * （吟唱牌在时点窗口里不合法，打不出来也就没有"此前出过牌"）。
+     */
+    const { eng, io } = fresh();
+    eng.st.active = 1; // 对手回合
+    const [p1card] = give(eng, 1, '星陨');
+    io.targets.push({ kind: 'hero', player: 0 });
+    eng.st.p[1].energy = 2;
+    await eng.playCard(p1card, { actor: 1 });
+    // 响应方 P0 先响应一张（本回合 P0 的第一次出牌，没有连击 → 吃 5 伤）
+    const [first] = give(eng, 0, '鲜血革命');
+    eng.st.p[0].energy = 3;
+    await eng.playCard(first, {
+      actor: 0,
+      window: 'activated',
+      pointCtx: { actor: 1, detail: { card: p1card, name: '星陨' } },
+    });
+    eq('鲜血革命：响应方首张（此前没出过）不连击 → 自己吃 5 伤', eng.st.p[0].hp, 29);
+    // 第二张：P0 本回合已经出过牌 → 连击
+    const [x] = give(eng, 0, '鲜血革命');
+    await eng.playCard(x, {
+      actor: 0,
+      window: 'activated',
+      pointCtx: { actor: 1, detail: { card: first, name: '鲜血革命' } },
+    });
+    eq('鲜血革命：响应方自己此前出过牌 → 连击，免疫自伤', eng.st.p[0].hp, 29);
+    eq('鲜血革命：连击后对方仍受 10', eng.st.p[1].hp, 20);
   }
 
   // 馈赠/剔骨之类不算「造成伤害时」的额外检查：骤风纵云按墓地连击牌重复
@@ -4040,6 +4142,39 @@ console.log('\n【第二十二轮 · 场上交互批】');
     eq('转珠舸：减益随控制权转移，P0 上限回到 2', eng.st.effectiveEnergyMax(0), 2);
     eq('转珠舸：P1 上限被冰蟾毒息压到 1', eng.st.effectiveEnergyMax(1), 1);
     eq('转珠舸：P1 当前灵能同步降 1', eng.st.p[1].energy, 1);
+  }
+  // 转珠舸：卡面「敌我场上的两张」—— 同一方两张牌不成立，不交换
+  {
+    const { eng, io } = fresh();
+    const a = mint(eng, 0, '冰蟾毒息');
+    const c = mint(eng, 0, '生生流转');
+    eng.st.placeToField(a, 0);
+    eng.st.placeToField(c, 0);
+    const [z] = give(eng, 0, '转珠舸');
+    io.picks.push([a, c]); // 两张都在 P0 场上
+    await eng.playCard(z);
+    eq('转珠舸：同方两张不交换（a 仍在 P0）', eng.st.cards[a].zoneOwner, 0);
+    eq('转珠舸：同方两张不交换（c 仍在 P0）', eng.st.cards[c].zoneOwner, 0);
+  }
+  // 转珠舸：两张【冰蟾毒息】互换时，两次落位的中间态不能多扣灵能
+  {
+    const { eng, io } = fresh();
+    const a = mint(eng, 0, '冰蟾毒息');
+    const b = mint(eng, 1, '冰蟾毒息');
+    eng.st.placeToField(a, 0);
+    eng.st.placeToField(b, 1);
+    eng.st.p[0].energy = 1;
+    eng.st.p[1].energy = 1;
+    // 占掉「瞬发」的免费额度，让费用固定为 1，灵能变化才可断言
+    eng.st.p[0].instantUsedThisTurn = true;
+    const [z] = give(eng, 0, '转珠舸');
+    io.picks.push([a, b]);
+    await eng.playCard(z); // 付 1 → P0 灵能 0
+    // 交换前后每个玩家场上的【冰蟾毒息】数量不变 → 上限与灵能都不该变
+    eq('转珠舸：两张减益互换后 P0 上限仍为 1', eng.st.effectiveEnergyMax(0), 1);
+    eq('转珠舸：两张减益互换后 P1 上限仍为 1', eng.st.effectiveEnergyMax(1), 1);
+    eq('转珠舸：两张减益互换后 P1 灵能不被中间态多扣', eng.st.p[1].energy, 1);
+    eq('转珠舸：两张减益互换后 P0 灵能只付了费用', eng.st.p[0].energy, 0);
   }
 
   // 刻刻！：延长 2 回合

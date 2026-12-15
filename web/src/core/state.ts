@@ -11,7 +11,7 @@
  */
 
 import { BY_NAME, CARDS, CardDef } from '../../data/cards';
-import { runEnterFieldHooks, runLeaveHooks } from './cards/hooks';
+import { passiveEnergyMaxMod, runEnterFieldHooks, runLeaveHooks } from './cards/hooks';
 
 /**
  * 运行时卡定义（不在卡表 CSV 池里，不计入 inventory/stress 审计）。
@@ -848,10 +848,23 @@ export class GameState {
   xingchenUsedBy: [boolean, boolean] = [false, false];
 
   /**
-   * 【炎龙纵】连击判据快照：playCard 在把本牌压入 playedThisTurn **之前**
-   * 记下"此前是否出过牌"，resolveChain 算连锁速度时读它（压栈后通用判据恒真）。
+   * 【炎龙纵】连击判据快照（**回合玩家**口径）：playCard 在把本牌压入
+   * playedThisTurn **之前**记下"本轮此前是否出过牌"，resolveChain 算连锁速度
+   * 时读它（压栈后通用判据恒真）。
+   *
+   * ⚠ 只反映回合玩家 —— 响应方要读 `comboBeforePushBy[p]`。
    */
   comboBeforePush: boolean = false;
+
+  /**
+   * **按玩家**的连击判据快照：本次出牌**之前**，该玩家本回合是否已打出过牌。
+   *
+   * 词条原文（docs/rules/词条与解释.md）：「连击 = 打出这张牌之前使用过其他
+   * 卡牌」—— 判的是**出牌者自己**。`playedThisTurn` 只记回合玩家，响应方
+   * 在对手回合里读到的会是对方的出牌数（正反两个方向都错，见
+   * docs/archive/审计报告_2026-12-02.md 同类缺陷）。
+   */
+  comboBeforePushBy: [boolean, boolean] = [false, false];
 
   /**
    * 【心腹之患】引渡拦截的生效方（null = 没有生效中的心腹之患）。
@@ -859,8 +872,13 @@ export class GameState {
    * 不到期、不清除（除非将来有卡面写"移除"类效果）。
    */
   xinfuOwner: PlayerId | null = null;
-  /** 本回合已打出的卡（连击判定） */
+  /** 本回合回合玩家打出的卡（沿用旧口径；按玩家的记录见 `playedThisTurnBy`） */
   playedThisTurn: string[] = [];
+  /**
+   * 本回合**各玩家**打出的卡名（含非回合玩家的响应/反制）。
+   * 回合开始清空；`comboBeforePushBy` 由它派生。
+   */
+  playedThisTurnBy: [string[], string[]] = [[], []];
 
   /**
    * 时点询问模式（三态，用户 2026-10-22 定稿）。
@@ -1117,10 +1135,21 @@ export class GameState {
    * 对面以后减益都不回收。改成按场上状态派生：上限 = 基础值 + 本函数，
    * 状态在场上就生效、不在就不生效，天然随控制权转移。
    *
+   * 修正值本身由卡模块的 `passive.energyMaxMod` 提供（一张卡一个模块），
+   * 这里只负责**同口径过滤**，与 `fieldHas`/`fieldCount` 一致：
+   *  - 被【共鸣·百辟刀】"无效一回合"（`mutedTurns > 0`）的牌不提供效果；
+   *  - 【众妙之门·玉中人】`statusImmune` 玩家的状态牌不算数。
+   *
    * 只有真正"永久改变上限"的卡（【万里挑一·天灵根】）才写 `energyMax`。
    */
   energyMaxMod(p: PlayerId): number {
-    return -this.statusesOf(p).filter((c) => this.name(c) === '冰蟾毒息').length;
+    let mod = 0;
+    for (const c of this.p[p].field) {
+      if (this.cards[c].mutedTurns > 0) continue;
+      if (!this.statusCountsFor(p, c)) continue;
+      mod += passiveEnergyMaxMod(this, c);
+    }
+    return mod;
   }
 
   /** 有效灵能上限 = 基础上限 + 场上派生修正（钳到 0 以上） */

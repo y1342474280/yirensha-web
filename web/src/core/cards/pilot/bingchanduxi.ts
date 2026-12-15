@@ -10,8 +10,10 @@
  *
  * 以前是发动时一次性 `energyMax -= 1` 写死，于是上面三种情况都不回收
  * （换到对面后原玩家的上限永远少 1）。现在改成派生：
- * `GameState.effectiveEnergyMax(p)` 按 `p` 场上的【冰蟾毒息】张数扣减，
- * `energyMax` 只保留"永久改变上限"的卡（【万里挑一·天灵根】）写下的基础值。
+ * 本模块 `passive.energyMaxMod` 声明 −1，`GameState.effectiveEnergyMax(p)`
+ * 把 `p` 场上所有"生效中"的状态牌的修正累加起来（被【百辟刀】无效、
+ * 被【玉中人】免疫的都跳过）。`energyMax` 只保留"永久改变上限"的卡
+ * （【万里挑一·天灵根】）写下的基础值。
  */
 
 import { defineCard } from '../spec';
@@ -30,5 +32,7 @@ export const bingChanDuXi = defineCard({
 
   passive: {
     text: '在场上：持有者有效灵能上限 −1',
+    /** 卡面「灵能上限减1」：每张在场上就 −1，叠加；离场/被无效/免疫自动失效 */
+    energyMaxMod: () => -1,
   },
 });

@@ -1258,6 +1258,7 @@ export class Engine {
     st.p[p].lastwordUsedThisTurn = false;
     st.p[p].instantUsedThisTurn = false;
     st.playedThisTurn = [];
+    st.playedThisTurnBy = [[], []];
     st.gravedThisTurn = 0;
     for (const q2 of [0, 1] as PlayerId[]) {
       for (const c of st.p[q2].field) {
@@ -1716,6 +1717,13 @@ export class Engine {
     const name = st.name(card);
     const cat = st.category(card);
     const comboBeforePush = st.playedThisTurn.length > 0;
+    /*
+     * 按玩家的连击判据：词条是「打出这张牌之前使用过其他卡牌」，判的是出牌者
+     * 自己。`playedThisTurn` 只记回合玩家，响应方在对手回合里会读到对方的
+     * 出牌数 —— 所以另记一份"各玩家本回合出过的牌"，快照也在压栈前取。
+     */
+    st.comboBeforePushBy[p] = st.playedThisTurnBy[p].length > 0;
+    st.playedThisTurnBy[p].push(name);
     if (p === st.active) st.playedThisTurn.push(name);
     st.comboBeforePush = comboBeforePush;
     // R-46：最近三次打出的牌包含双方与回合外响应，保存实例等阶快照。

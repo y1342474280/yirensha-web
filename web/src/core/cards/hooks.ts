@@ -31,6 +31,17 @@ export function invokeAttackPassives(a: AttackResolvedCtx): void {
   for (const m of CARD_MODULES) m.passive?.onAttackResolved?.(a);
 }
 
+/**
+ * 场上持续修正：灵能上限（`GameState.energyMaxMod` 的数据来源）。
+ *
+ * 过滤（无效/免疫）由 `GameState` 统一做，这里只把这张牌模块里声明的
+ * 修正值交出来 —— 模块没声明就是 0。
+ */
+export function passiveEnergyMaxMod(st: GameState, card: CardId): number {
+  const m = CARD_MODULES.find((x) => x.name === st.name(card));
+  return m?.passive?.energyMaxMod?.(st, card) ?? 0;
+}
+
 /** 宣告时是否必须先选伤害目标（原 rules.PRE_DECLARED_DAMAGE） */
 export function modulePreDeclaredDamage(name: string): boolean {
   return CARD_MODULES.some((m) => m.name === name && m.main?.preDeclaredDamage === true);
