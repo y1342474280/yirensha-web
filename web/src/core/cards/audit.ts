@@ -25,9 +25,17 @@ export interface ClauseIssue {
   problem: string;
 }
 
+/** 关键词声明可以是一条半句里并列多个词条（如「压轴，回响」），按标点拆开 */
+function keywordTokens(text: string): string[] {
+  return normalizeClause(text)
+    .split(/[，,、/]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
 /**
  * 挂载点自证：声明 `implemented` 就必须真的有对应成员。
- * `keyword` 豁免 —— 词条由 rules.ts 统一实现，模块里没有成员是正常的。
+ * `keyword` 由下面单独的 kw 守卫校验（引擎统一实现，模块里没有成员）。
  */
 function hasMount(m: CardModule, mount: MountPoint): boolean {
   switch (mount) {
@@ -57,7 +65,7 @@ function hasMount(m: CardModule, mount: MountPoint): boolean {
 }
 
 export function auditCardModules(
-  cards: readonly Pick<CardDef, 'name' | 'text'>[] = CARDS,
+  cards: readonly (Pick<CardDef, 'name' | 'text'> & { kw?: readonly string[] })[] = CARDS,
   modules: readonly CardModule[] = CARD_MODULES,
   legacy: Record<string, string[]> = LEGACY_CLAUSES,
 ): ClauseIssue[] {
@@ -82,6 +90,8 @@ export function auditCardModules(
     }
     const segs = splitCardText(card.text);
     const declared = new Set<string>();
+    const kwSet = new Set(card.kw ?? []);
+    const declaredKw = new Set<string>();
     for (const cl of m.clauses) {
       const t = normalizeClause(cl.text);
       if (!t) {
@@ -107,6 +117,23 @@ export function auditCardModules(
       if (cl.status === 'none' && cl.mount) {
         issues.push({ card: m.name, problem: `声明为 none 却写了挂载点：${t}` });
       }
+      // keyword 守卫：声明文本必须是卡表 kw 的真实成员。
+      if (cl.mount === 'keyword') {
+        for (const k of keywordTokens(cl.text)) {
+          declaredKw.add(k);
+          if (!kwSet.has(k)) {
+            issues.push({ card: m.name, problem: `声明了卡面没有的词条：${k}` });
+          }
+        }
+      }
+    }
+    // 反向：卡表里的每个 kw 都必须被声明（keyword 挂载点或对应半句）。
+    for (const k of kwSet) {
+      if (declaredKw.has(k)) continue;
+      if (m.clauses.some((cl) => cl.mount !== 'keyword' && normalizeClause(cl.text).includes(k))) {
+        continue;
+      }
+      issues.push({ card: m.name, problem: `未声明的词条：${k}` });
     }
     for (const s of segs) {
       if (!declared.has(s)) {
