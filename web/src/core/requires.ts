@@ -76,7 +76,7 @@ const equipOnField = (st: GameState, p: PlayerId): CardId[] =>
  * 新增卡时如果卡面写着"指定/选择...一张"，一定要在这里登记。
  */
 /** 【适配器】旧前置条件表 —— 未迁移的卡继续住在这里 */
-const LEGACY_REQUIREMENTS: Record<string, Requirement> = {
+export const LEGACY_REQUIREMENTS: Record<string, Requirement> = {
   // ---- 法术 ----
 
   /** 【无限武装】「禁制：套牌内有 6 种不同的装备」 */

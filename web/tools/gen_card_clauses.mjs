@@ -50,6 +50,30 @@ await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64
 const data = globalThis.__CARD_CLAUSES__;
 if (!data) throw new Error('生成失败：没拿到卡面数据');
 
+const target = path.join(root, 'src/core/cards/legacyClauses.ts');
+
+/*
+ * R3：基线只允许缩小。
+ * 迁移一张卡 → 该卡从基线消失（句数下降），允许；
+ * 往卡表加新卡/给卡面加句子 → 句数上升，拒绝生成 —— 必须写卡模块，
+ * 不能让"未逐句核对"的池子悄悄变大。
+ */
+if (fs.existsSync(target)) {
+  const prev = fs.readFileSync(target, 'utf8');
+  const m = prev.match(/LEGACY_CLAUSE_TOTAL\s*=\s*(\d+)/);
+  if (m) {
+    const oldTotal = Number(m[1]);
+    if (data.total > oldTotal) {
+      console.error(
+        `[拒绝生成] 新基线半句数 ${data.total} > 旧值 ${oldTotal}。\n` +
+          `legacy 基线只允许缩小：新增卡/新增卡面半句必须写成 cards/pilot/ 模块，` +
+          `而不是扩大"未逐句核对"的基线。`,
+      );
+      process.exit(1);
+    }
+  }
+}
+
 const entries = Object.entries(data.map)
   .map(([name, segs]) => `  ${JSON.stringify(name)}: ${JSON.stringify(segs)},`)
   .join('\n');
@@ -74,7 +98,7 @@ ${entries}
 export const LEGACY_CLAUSE_TOTAL = ${data.total};
 `;
 
-fs.writeFileSync(path.join(root, 'src/core/cards/legacyClauses.ts'), content);
+fs.writeFileSync(target, content);
 console.log(
   `legacyClauses.ts：${Object.keys(data.map).length} 张未迁移卡 / ${data.total} 个半句 ` +
     `（卡表 ${data.cards} 张，已迁移 ${data.migrated.length} 张：${data.migrated.join('、')}）`,

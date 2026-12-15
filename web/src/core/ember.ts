@@ -136,7 +136,7 @@ const other = (p: PlayerId): PlayerId => (p === 0 ? 1 : 0);
  * 这是项目铁律——打出后什么都不发生跟 bug 无法区分。
  */
 /** 【适配器】旧余烬表 —— 未迁移的卡继续住在这里 */
-const LEGACY_EMBER: Record<string, EmberDef> = {
+export const LEGACY_EMBER: Record<string, EmberDef> = {
   // ================================================================ 条件型（当…时）
 
   /** 受到≥12的伤害时，将此牌从墓地除外，恢复5点生命值，如果自己因为此伤害死亡则免疫此伤害 */

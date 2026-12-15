@@ -4,7 +4,7 @@
  */
 
 import { Engine, attackTargets, canAttackOutOfTurn, canPlay, canPlayAtPoint, canUseActive, costOf, speedOf, upgradeNote } from '../src/core/rules';
-import { canPlayReactive } from '../src/core/timing';
+import { canPlayReactive, timingOf } from '../src/core/timing';
 import { IMPLEMENTED, EFFECTS, damageTargets } from '../src/core/effects';
 import { dealDamage, healPlayer } from '../src/core/combat';
 import { ferry, rollFortune, scry, xiaYuKeDiscard } from '../src/core/fortune';
@@ -25,8 +25,13 @@ import { viewOf } from '../src/core/view';
 import { hydrateView, loadState, saveState } from '../src/core/serialize';
 import { CARD_MODULES } from '../src/core/cards';
 import { auditCardModules, formatCardIssues } from '../src/core/cards/audit';
-import { LEGACY_CLAUSES } from '../src/core/cards/legacyClauses';
+import { LEGACY_CLAUSES, LEGACY_CLAUSE_TOTAL } from '../src/core/cards/legacyClauses';
 import { splitCardText } from '../src/core/cards/clauses';
+import { LEGACY_EFFECTS, LEGACY_ACTIVES, LEGACY_PREVENTS, LEGACY_TRIGGERS } from '../src/core/effects';
+import { LEGACY_RESONANCE } from '../src/core/resonance';
+import { LEGACY_EMBER } from '../src/core/ember';
+import { LEGACY_REQUIREMENTS } from '../src/core/requires';
+import { LEGACY_TIMING } from '../src/core/timing';
 import { diffSnap, pilotSnapshots } from './pilotParity';
 import { PILOT_PARITY_BASELINE } from './pilotParity.baseline';
 
@@ -65,12 +70,19 @@ class ScriptedIO implements EngineIO {
   }
   /** 被问过响应的玩家顺序（验优先权交替用） */
   asked: PlayerId[] = [];
+  /** 询问顺序（target/response），用于验证"宣告即锁目标"的时序 */
+  events: string[] = [];
+  /** 每次被问连锁时的回调（R1：断言此刻 link.target 已经定好） */
+  onAskResponse: (() => void) | null = null;
   async askResponse(p: PlayerId, c: ResponseCtx): Promise<CardId | null> {
     this.lastResponseCtx = c;
     this.asked.push(p);
+    this.events.push('response');
+    if (this.onAskResponse) this.onAskResponse();
     return this.responses.shift() ?? null;
   }
   async askTarget(_p: PlayerId, _c: TargetCtx): Promise<Target | null> {
+    this.events.push('target');
     return this.targets.length ? (this.targets.shift() ?? null) : (_c.targets[0] ?? null);
   }
   /** 最近一次选牌询问的上下文（验"对手手牌保密"：标签里不能有具体牌名） */
@@ -8145,6 +8157,92 @@ console.log('\n【P0-11 · 不可大意（余烬）：对方该次治疗无效�
 
 // ================================================================ P1 · 卡牌模块化
 
+console.log('\n【P1 · 挂载点断言】');
+{
+  // ① 星陨：宣告即锁目标 —— askTarget 必须早于 askResponse，且被问连锁时 link.target 已定
+  {
+    const { eng, io } = fresh();
+    const [xy] = give(eng, 0, '星陨');
+    const [sf] = give(eng, 1, '神风');
+    const seen: { target?: unknown } = {};
+    io.onAskResponse = () => {
+      if ('target' in seen) return;
+      const top = eng.st.chain[eng.st.chain.length - 1];
+      seen.target = top?.target ?? null;
+    };
+    io.responses.push(sf);
+    await eng.playCard(xy);
+    const ti = io.events.indexOf('target');
+    const ri = io.events.indexOf('response');
+    ok(
+      '星陨：先问伤害目标、再问连锁（askTarget 早于 askResponse）',
+      ti >= 0 && ri >= 0 && ti < ri,
+      io.events.join(' > '),
+    );
+    eq(
+      '星陨：P1 被问连锁时 link.target 已锁定为 P1 英雄',
+      JSON.stringify(seen.target ?? null),
+      JSON.stringify({ kind: 'hero', player: 1 }),
+    );
+  }
+
+  // ② 星尘祈愿：requirement 挂载点 —— 牌堆与墓地都没有星陨就打不出来
+  {
+    const { eng } = fresh();
+    const [xc] = give(eng, 0, '星尘祈愿');
+    for (const c of [...eng.st.p[0].deck, ...eng.st.p[0].grave]) {
+      if (eng.st.name(c) === '星陨') eng.st.toBanished(c);
+    }
+    const chk = canPlay(eng.st, 0, xc);
+    ok('星尘祈愿：牌堆与墓地都没有星陨 → 打不出来', !chk.ok, chk.why);
+    ok('  理由来自 requirement 挂载点（提到星陨）', chk.why.includes('星陨'), chk.why);
+    const xy = mint(eng, 0, '星陨');
+    eng.st.toGrave(xy);
+    ok('  反证：墓地放一张星陨后恢复可打出', canPlay(eng.st, 0, xc).ok);
+  }
+
+  // ③ 饮血剑：被动取整用奇数伤害（5 → 2，区分 floor / ceil）
+  {
+    const { eng } = fresh();
+    const [w] = give(eng, 0, '饮血剑');
+    await eng.playCard(w);
+    eng.st.p[0].hp = 30;
+    // 英雄基础攻击 3 + 武器 2 = 5（奇数）
+    eng.st.cards[w].atk = 2;
+    await eng.attack({ kind: 'hero', player: 1 });
+    eq('饮血剑：对方实际受到 5 点（奇数用于取整判定）', eng.st.p[1].hp, 35);
+    eq('饮血剑：5 点伤害回 2（floor，而不是 ceil 的 3）', eng.st.p[0].hp, 32);
+  }
+
+  // ④ 伤心奇花：leave 挂载点只认"从场上去墓地"，手牌/牌堆送墓不抽牌
+  {
+    const { eng } = fresh();
+    const a = mint(eng, 0, '伤心奇花');
+    eng.st.place(a, 'hand', 0);
+    const d0 = eng.st.p[0].stats.draws;
+    eng.st.toGrave(a);
+    eq('伤心奇花：从手牌送墓不抽牌', eng.st.p[0].stats.draws, d0);
+    const b = mint(eng, 0, '伤心奇花');
+    eng.st.place(b, 'deck', 0);
+    const d1 = eng.st.p[0].stats.draws;
+    eng.st.toGrave(b);
+    eq('伤心奇花：从牌堆送墓不抽牌', eng.st.p[0].stats.draws, d1);
+  }
+
+  // ⑤ 无畏：TIMING profile —— 只能在受到伤害时点发动，不能主动打出
+  {
+    const t = timingOf('无畏');
+    eq('TIMING.无畏：proactive = false（不能主动打出）', String(t.proactive), 'false');
+    eq('TIMING.无畏：说明文案', t.why, '只能在受到伤害时发动');
+    ok('TIMING.无畏：写了 at 判定函数（只认特定时点）', typeof t.at === 'function');
+    const { eng } = fresh();
+    const [ww] = give(eng, 0, '无畏');
+    const chk = canPlay(eng.st, 0, ww);
+    ok('无畏：非伤害时点的出牌阶段不能主动发动', !chk.ok, chk.why);
+    ok('  理由指向"受到伤害"', chk.why.includes('伤害'), chk.why);
+  }
+}
+
 console.log('\n【P1 · 卡面完整性清单】');
 {
   const issues = auditCardModules();
@@ -8214,6 +8312,69 @@ console.log('\n【P1 · 卡面完整性清单】');
     !noneIssues.some((i) => i.card === '星陨' && i.problem.includes('未声明的半句')),
     formatCardIssues(noneIssues),
   );
+
+  // R3：常量与基线实际句数一致（生成脚本的闸门是"只增不减就拒绝"）
+  eq(
+    'LEGACY_CLAUSE_TOTAL 与基线实际句数一致',
+    Object.values(LEGACY_CLAUSES).reduce((n, a) => n + a.length, 0),
+    LEGACY_CLAUSE_TOTAL,
+  );
+
+  // R2 反向 ①：同一张卡登记多个模块 → 报错
+  const dup = auditCardModules(CARDS, [...CARD_MODULES, CARD_MODULES[0]]);
+  ok(
+    '同一张卡登记多个模块 → 审计报错',
+    dup.some((i) => i.card === '星陨' && i.problem.includes('多个模块')),
+    formatCardIssues(dup),
+  );
+
+  // R2 反向 ②：已迁入模块但仍留在 legacy 基线 → 报错
+  const stillLegacy = auditCardModules(CARDS, CARD_MODULES, {
+    ...LEGACY_CLAUSES,
+    星陨: splitCardText('对对方造成6伤害。'),
+  });
+  ok(
+    '已迁入模块但仍留在 legacy 基线 → 审计报错',
+    stillLegacy.some((i) => i.card === '星陨' && i.problem.includes('仍留在 legacy')),
+    formatCardIssues(stillLegacy),
+  );
+
+  // R2 挂载点自证：声明 implemented，但模块没有对应成员 → 报错
+  const noMember = CARD_MODULES.map((m) =>
+    m.name === '星陨'
+      ? {
+          ...m,
+          main: undefined,
+          clauses: [
+            { text: '对对方造成6伤害', status: 'implemented' as const, mount: 'leave' as const },
+          ],
+        }
+      : m,
+  );
+  const badMount = auditCardModules(CARDS, noMember);
+  ok(
+    '挂载点自证失败（声明 leave 但模块无 leave）→ 审计报错',
+    badMount.some((i) => i.card === '星陨' && i.problem.includes('挂载点自证失败')),
+    formatCardIssues(badMount),
+  );
+
+  // R4 双注册检测：试点卡名不得出现在任何 LEGACY_* 表
+  const legacyTables: [string, Record<string, unknown>][] = [
+    ['LEGACY_EFFECTS', LEGACY_EFFECTS],
+    ['LEGACY_ACTIVES', LEGACY_ACTIVES],
+    ['LEGACY_PREVENTS', LEGACY_PREVENTS],
+    ['LEGACY_TRIGGERS', LEGACY_TRIGGERS],
+    ['LEGACY_RESONANCE', LEGACY_RESONANCE],
+    ['LEGACY_EMBER', LEGACY_EMBER],
+    ['LEGACY_REQUIREMENTS', LEGACY_REQUIREMENTS],
+    ['LEGACY_TIMING', LEGACY_TIMING],
+  ];
+  for (const m of CARD_MODULES) {
+    const hits = legacyTables
+      .filter(([, t]) => Object.prototype.hasOwnProperty.call(t, m.name))
+      .map(([k]) => k);
+    ok(`试点卡【${m.name}】不在任何 LEGACY_* 表里`, hits.length === 0, hits.join('、'));
+  }
 }
 
 console.log('\n【P1 · 试点卡新旧行为逐字段对照】');

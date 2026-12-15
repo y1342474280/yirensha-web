@@ -51,6 +51,9 @@ export const xingChenQiYuan = defineCard({
       });
       const c = picked[0] ?? pool[0];
       st.place(c, 'hand', p);
+      // ⚠ 已知遗留（迁移前 effects.ts 既有 bug）：place 之后 zone 已是 hand，
+      // 这里的判断恒为"墓地"。本阶段按"行为一致"原样保留，
+      // 修复须同时重录 pilotParity 基线，留到语义修复轮次。
       st.say(`【星尘祈愿】将【星陨】从${st.cards[c].zone === 'deck' ? '牌堆' : '墓地'}加入手牌`);
     },
   },

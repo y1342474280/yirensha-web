@@ -249,7 +249,7 @@ const equipOn = (st: GameState, p: PlayerId): CardId[] =>
  *   最后才写 `run()`。三步缺一不可 —— 少了 `when()` 会问出一堆不该问的情况。
  */
 /** 【适配器】旧共鸣表 —— 未迁移的卡继续住在这里 */
-const LEGACY_RESONANCE: Record<string, ResonDef> = {
+export const LEGACY_RESONANCE: Record<string, ResonDef> = {
   // ---------------------------------------------------------------- 状态条件型
 
   /**

@@ -114,7 +114,7 @@ function findLink(st: GameState, id: number | null): ChainLink | undefined {
  * 【适配器】旧效果表 —— 未迁移的卡继续住在这里。
  * 已迁移的卡从 `cards/` 的模块汇总进来（见下方 `EFFECTS`），模块优先。
  */
-const LEGACY_EFFECTS: Record<string, EffectFn> = {
+export const LEGACY_EFFECTS: Record<string, EffectFn> = {
   // ---- 一阶 ----
 
   /** 星陨已迁至 cards/pilot/xingyun.ts（模块优先） */
@@ -4080,7 +4080,7 @@ export interface ActiveDef {
 const OK_ACTIVE = { ok: true, why: '' };
 
 /** 【适配器】旧主动技表 —— 未迁移的卡继续住在这里 */
-const LEGACY_ACTIVES: Record<string, ActiveDef> = {
+export const LEGACY_ACTIVES: Record<string, ActiveDef> = {
   /**
    * 【司天布序神卷】自己回合内，一回合一次：占卜 2，其中可使用的牌免灵能依次释放，
    * 然后此武器耐久 -1（归零即破坏）。
@@ -4408,7 +4408,7 @@ export interface PreventDef {
 const OKP = { ok: true, why: '' };
 
 /** 【适配器】旧免疫窗口表 —— 未迁移的卡继续住在这里 */
-const LEGACY_PREVENTS: Record<string, PreventDef> = {
+export const LEGACY_PREVENTS: Record<string, PreventDef> = {
   /** 支付 4 生命，免疫该伤害 */
   /** 无畏已迁至 cards/pilot/wuwei.ts（timing.prevent + ember） */
 
@@ -4677,7 +4677,7 @@ const noT = (why: string) => ({ ok: false, why });
 const topLink = (st: GameState) => st.chain[st.chain.length - 1];
 
 /** 【适配器】旧触发式响应表 —— 未迁移的卡继续住在这里 */
-const LEGACY_TRIGGERS: Record<string, TriggerDef> = {
+export const LEGACY_TRIGGERS: Record<string, TriggerDef> = {
   /**
    * 【定风珠】"一回合一次，对方发动的含有【风】字段的牌效果无效并破坏"。
    *

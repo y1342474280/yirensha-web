@@ -18,11 +18,42 @@ import type { CardDef } from '../../../data/cards';
 import { splitCardText, normalizeClause } from './clauses';
 import { CARD_MODULES } from './index';
 import { LEGACY_CLAUSES, LEGACY_CLAUSE_TOTAL } from './legacyClauses';
-import type { CardModule } from './spec';
+import type { CardModule, MountPoint } from './spec';
 
 export interface ClauseIssue {
   card: string;
   problem: string;
+}
+
+/**
+ * 挂载点自证：声明 `implemented` 就必须真的有对应成员。
+ * `keyword` 豁免 —— 词条由 rules.ts 统一实现，模块里没有成员是正常的。
+ */
+function hasMount(m: CardModule, mount: MountPoint): boolean {
+  switch (mount) {
+    case 'main':
+      return m.main != null;
+    case 'resonance':
+      return m.resonance != null;
+    case 'ember':
+      return m.ember != null;
+    case 'passive':
+      return m.passive != null;
+    case 'leave':
+      return m.leave != null;
+    case 'timing':
+      return (
+        m.timing != null &&
+        (m.timing.profile != null ||
+          m.timing.trigger != null ||
+          m.timing.prevent != null ||
+          m.timing.active != null)
+      );
+    case 'requirement':
+      return m.requirement != null;
+    case 'keyword':
+      return true;
+  }
 }
 
 export function auditCardModules(
@@ -67,6 +98,12 @@ export function auditCardModules(
       if (cl.status === 'implemented' && !cl.mount) {
         issues.push({ card: m.name, problem: `声明为已实现但没写挂载点：${t}` });
       }
+      if (cl.status === 'implemented' && cl.mount && !hasMount(m, cl.mount)) {
+        issues.push({
+          card: m.name,
+          problem: `挂载点自证失败：声明 ${cl.mount}，但模块没有对应成员：${t}`,
+        });
+      }
       if (cl.status === 'none' && cl.mount) {
         issues.push({ card: m.name, problem: `声明为 none 却写了挂载点：${t}` });
       }
@@ -105,11 +142,13 @@ export function auditCardModules(
     }
   }
 
-  // ④ 基线只允许缩小
-  if (legacyTotal > LEGACY_CLAUSE_TOTAL) {
+  // ④ 基线只允许缩小（常量必须与基线当前句数一致；增长一律失败）
+  if (legacyTotal !== LEGACY_CLAUSE_TOTAL) {
     issues.push({
       card: '(基线)',
-      problem: `legacy 半句数 ${legacyTotal} > 记录的 ${LEGACY_CLAUSE_TOTAL}：新增半句必须走模块声明`,
+      problem:
+        `legacy 半句数 ${legacyTotal} ≠ 记录的 ${LEGACY_CLAUSE_TOTAL}：基线只允许缩小，` +
+        `缩小后须同步下调常量（npm run cards:clauses）；新增半句必须走模块声明`,
     });
   }
 

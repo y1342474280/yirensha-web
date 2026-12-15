@@ -319,7 +319,7 @@ export function effectKindsFor(name: string, negateTarget: number | null): ('neg
 
 /** 卡名 → 时机。表里没有的卡默认"随时可主动打出"。 */
 /** 【适配器】旧时点表 —— 未迁移的卡继续住在这里 */
-const LEGACY_TIMING: Record<string, Timing> = {
+export const LEGACY_TIMING: Record<string, Timing> = {
   神风: {
     proactive: false,
     why: '只能在对方使用法术牌时发动',
