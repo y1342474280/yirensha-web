@@ -12,7 +12,7 @@
  * （`bindNet` 之后 `this.net` 一定在；本地不再有引擎）。
  */
 
-import { Engine, canAttackOutOfTurn, canPlay, canUseActive, costOf } from '../core/rules';
+import { Engine, attackLimit, canAttackOutOfTurn, canPlay, canUseActive, costOf } from '../core/rules';
 import {
   ChoiceCtx,
   ResonCtx,
@@ -39,10 +39,11 @@ import { NetClient } from '../net/client';
 import { AskKind, AnswerValue } from '../net/protocol';
 import { openRulebook } from './rules';
 import { CARD_RATIO, cardImgHtml, preloadCardArtQueue, allCardArtNames } from './cardArt';
+import { cnLog } from './view/format';
 import { buildDuelVM } from './view/model';
 import { composeDuel } from './view/duel';
 import { mountShell, patchRegions } from './view/mount';
-import { renderDisconnected, renderWaiting } from './view/lobby';
+import { renderDisconnected, renderWaiting, startReconnectCountdown } from './view/lobby';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -112,6 +113,8 @@ export class UI {
   onHome: (() => void) | null = null;
   /** 联机连接中途断开（服务器关房/网络断/无操作被踢）→ 整屏提示 */
   private netClosed = false;
+  /** 断线页自动重连倒计时清理函数 */
+  private stopReconnectTimer: (() => void) | null = null;
   /**
    * 手机端战报抽屉是否展开（用户 2026-10-22：窄屏默认缩起、挂在右侧）。
    * 桌面端战报常驻右栏，这个状态不参与渲染。
@@ -244,9 +247,9 @@ export class UI {
     return p === 0 ? '先手' : '后手';
   }
 
-  /** 战报文案：引擎写死的 P0/P1 在显示层换成 先手/后手 */
+  /** 战报文案：引擎写死的 P0/P1、`40HP` 统一换成玩家能读的说法（见 view/format） */
   private cnLog(line: string): string {
-    return line.replace(/P0/g, '先手').replace(/P1/g, '后手');
+    return cnLog(line);
   }
 
   /** 进入对局：接线 NetClient 的事件；单人模式复用同一套掩码视图与弹窗。 */
@@ -325,6 +328,8 @@ export class UI {
 
   /** 返回大厅前先停止本地 AI 定时器与消息桥。 */
   private goHome(): void {
+    this.stopReconnectTimer?.();
+    this.stopReconnectTimer = null;
     this.onHome?.();
     this.onHome = null;
     location.href = location.pathname;
@@ -467,12 +472,19 @@ export class UI {
       return;
     }
     if (this.netClosed) {
-      this.root.innerHTML = renderDisconnected();
-      this.shellMounted = false;
-      const again = this.root.querySelector<HTMLButtonElement>('#ncreconnect');
-      if (again) again.onclick = () => location.reload();
-      const home = this.root.querySelector<HTMLButtonElement>('#nchome');
-      if (home) home.onclick = () => this.goHome();
+      if (!this.root.querySelector('.disconnect')) {
+        this.root.innerHTML = renderDisconnected({
+          code: this.net?.room || (new URLSearchParams(location.search).get('room') ?? '').toUpperCase(),
+          seconds: 30,
+        });
+        this.shellMounted = false;
+        const again = this.root.querySelector<HTMLButtonElement>('#ncreconnect');
+        if (again) again.onclick = () => location.reload();
+        const home = this.root.querySelector<HTMLButtonElement>('#nchome');
+        if (home) home.onclick = () => this.goHome();
+        this.stopReconnectTimer?.();
+        this.stopReconnectTimer = startReconnectCountdown(this.root, 30, () => location.reload());
+      }
       return;
     }
     const st = this.st;
@@ -512,8 +524,30 @@ export class UI {
     const changed = patchRegions(this.root, view.regions);
     // 页面壳只挂一次，抽屉开关这类壳级状态要单独同步
     this.root.querySelector('.lograil')?.classList.toggle('open', vm.logOpen);
+    this.syncLogMask(vm.logOpen);
     this.prepareDuelPresentation();
     this.bindDuelDom(drawEvents, changed);
+  }
+
+  /** 手机战报抽屉的点击遮罩：点空白处收起（桌面不显示，靠 CSS 隐藏）。 */
+  private syncLogMask(open: boolean): void {
+    const rail = this.root.querySelector('.lograil');
+    if (!rail) return;
+    let mask = this.root.querySelector<HTMLElement>('.logmask');
+    if (!open) {
+      mask?.remove();
+      return;
+    }
+    if (!mask) {
+      mask = document.createElement('div');
+      mask.className = 'logmask';
+      mask.setAttribute('aria-hidden', 'true');
+      rail.before(mask);
+    }
+    mask.onclick = () => {
+      this.logOpen = false;
+      this.render();
+    };
   }
 
   /** 联机等待页（新版）。 */
@@ -1409,8 +1443,8 @@ export class UI {
     const p = this.me;
     if (st.active !== p && !canAttackOutOfTurn(st, p)) return false;
     // 空手也能攻击：英雄本体有攻击力（wiki 9.1「英雄普通攻击」）
-    const limit = st.weaponOf(p) != null && st.name(st.weaponOf(p)!) === '细风扶柳剑' ? 2 : 1;
-    if (st.p[p].attacksUsed >= limit) return false;
+    // 次数口径与引擎共用 core/rules.attackLimit（细风扶柳剑 / 狂暴 / 临时加成）
+    if (st.p[p].attacksUsed >= attackLimit(st, p)) return false;
     return st.p[p].swiftCharge || st.p[p].energy >= 1;
   }
 
@@ -2666,7 +2700,7 @@ export class UI {
         return `${owner == null ? '' : `${this.sideName(owner)} · `}${this.st?.name(t.card) ?? fallback}`;
       }
     }
-    return fallback.replace(/\bP([01])\b/g, (_, p) => this.sideName(Number(p) as PlayerId));
+    return cnLog(fallback);
   }
 
   private askTargetUI(p: PlayerId, ctx: TargetCtx): Promise<Target | null> {
@@ -2718,7 +2752,7 @@ export class UI {
         const inst = this.st.cards[c];
         const known = !!inst && inst.defId >= 0;
         const d = known ? this.st.def(c) : null;
-        const label = ctx.labels[i] ?? '';
+        const label = cnLog(ctx.labels[i] ?? '');
         const art = d
           ? cardImgHtml(d.name, 'pick-thumb-img', false)
           : '<span class="pick-thumb-seal" aria-hidden="true">?</span>';
@@ -2799,7 +2833,7 @@ export class UI {
               const side = ownerOf(c) === p ? '我方' : '对方';
               const label = isHand
                 ? `${side} · 手牌（保密）`
-                : `${side} · ${d?.name ?? ctx.labels[ctx.cards.indexOf(c)] ?? '场上牌'}`;
+                : `${side} · ${d?.name ?? cnLog(ctx.labels[ctx.cards.indexOf(c)] ?? '场上牌')}`;
               const meta = d && !isHand ? `${esc(d.type)} · ${d.tier} 阶` : '卡背盲选';
               return `<button type="button" class="opt pickopt sleeve-opt" data-sleeve="${c}" aria-pressed="false">
                 <span class="pick-thumb">${art}</span>
@@ -2829,7 +2863,7 @@ export class UI {
         const b = selectedBy(1);
         const valid = ([0, 1] as PlayerId[]).every((q) => selectedBy(q) === quota[q]);
         okBtn.disabled = !valid;
-        count.textContent = `P0 ${a}/${quota[0]} · P1 ${b}/${quota[1]}（已选 ${chosen.size} 张）`;
+        count.textContent = `先手 ${a}/${quota[0]} · 后手 ${b}/${quota[1]}（已选 ${chosen.size} 张）`;
         box.querySelectorAll<HTMLElement>('[data-sleeve]').forEach((el) => {
           const c = Number(el.dataset.sleeve);
           const selected = chosen.has(c);
@@ -2871,7 +2905,7 @@ export class UI {
       box.classList.add('scry-dialog');
       let top: CardId[] = [...ctx.cards]; // 牌顶行（按顺序）
       let bottom: CardId[] = []; // 牌底行
-      const label = (c: CardId) => ctx.labels[ctx.cards.indexOf(c)] ?? '';
+      const label = (c: CardId) => cnLog(ctx.labels[ctx.cards.indexOf(c)] ?? '');
       const zone = (title: string, arr: CardId[], cls: string) => `
         <div class="scryzone ${cls}">
           <h4>${title}</h4>

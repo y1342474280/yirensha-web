@@ -88,15 +88,58 @@ export function renderWaiting(opts: { code: string; link: string }): string {
   </div>`;
 }
 
-export function renderDisconnected(detail?: string): string {
-  return `<div class="waiting">
+export interface DisconnectedOptions {
+  /** 房间码：重连后仍坐原座位，必须让玩家看见自己断在哪一间 */
+  code?: string;
+  detail?: string;
+  /** 自动重连倒计时（秒） */
+  seconds?: number;
+}
+
+export function renderDisconnected(opts: DisconnectedOptions | string = {}): string {
+  const o = typeof opts === 'string' ? { detail: opts } : opts;
+  const seconds = Math.max(1, Math.round(o.seconds ?? 30));
+  const detail = o.detail ?? '服务器关闭、网络中断，或长时间未操作被移出。重连会回到原座位。';
+  return `<div class="waiting disconnect">
     <div class="wcard">
-      <div class="whero">异 人 杀</div>
+      <div class="wseal" aria-hidden="true">断</div>
       <h1 class="wtitle">连接已断开</h1>
-      <p class="wsub2">${esc(detail ?? '服务器关闭、网络中断，或长时间未操作被移出。重新连接会回到原座位。')}</p>
-      <div class="wactions"><button class="btn primary" id="ncreconnect">重新连接</button><button class="btn ghost" id="nchome">返回大厅</button></div>
+      <p class="wsub2">${esc(detail)}</p>
+      ${
+        o.code
+          ? `<div class="wcode">${esc(o.code)}</div><div class="wcodehint">房 间 码 · 座位凭据保存在本机</div>`
+          : ''
+      }
+      <div class="wcount" role="timer" aria-live="polite">将在 <b data-reconnect-sec>${seconds}</b> 秒后自动重连</div>
+      <div class="wactions">
+        <button class="btn primary" id="ncreconnect">立即重连</button>
+        <button class="btn ghost" id="nchome">返回大厅</button>
+      </div>
     </div>
   </div>`;
+}
+
+/**
+ * 断线页倒计时。返回清理函数；到 0 调用 onTimeout（默认刷新回原座位）。
+ * 放在视图层是为了断线页只有一份（app.ts 与 main.ts 都用它）。
+ */
+export function startReconnectCountdown(
+  root: HTMLElement,
+  seconds: number,
+  onTimeout: () => void,
+): () => void {
+  const el = root.querySelector<HTMLElement>('[data-reconnect-sec]');
+  let left = Math.max(1, Math.round(seconds));
+  if (el) el.textContent = String(left);
+  const timer = window.setInterval(() => {
+    left -= 1;
+    if (el) el.textContent = String(Math.max(0, left));
+    if (left <= 0) {
+      window.clearInterval(timer);
+      onTimeout();
+    }
+  }, 1000);
+  return () => window.clearInterval(timer);
 }
 
 /** 竖屏闸门：只盖一层提示，不销毁页面与连接。 */

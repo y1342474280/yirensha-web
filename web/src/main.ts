@@ -13,7 +13,7 @@ import { PRESETS, presetById } from './core/presets';
 import { FIELD_CARDS } from './core/fields';
 import { preloadCardArtQueue } from './ui/cardArt';
 import { decodeDeckCode, defOfId } from './core/deck';
-import { renderDisconnected, renderGate as gateView, renderLobby, orientationGateHtml } from './ui/view/lobby';
+import { renderDisconnected, renderGate as gateView, renderLobby, orientationGateHtml, startReconnectCountdown } from './ui/view/lobby';
 import legacyCss from './ui/styles/legacy.css';
 
 declare const process: undefined;
@@ -100,11 +100,13 @@ function bootNet(code: string): void {
       ui.notifyWaiting(`${location.origin}${location.pathname}?room=${roomCode}`);
     }
   }).catch((e: Error) => {
-    document.getElementById('app')!.innerHTML = renderDisconnected(String(e.message ?? e));
+    const app = document.getElementById('app')!;
+    app.innerHTML = renderDisconnected({ code: roomCode, detail: String(e.message ?? e), seconds: 30 });
     document.getElementById('ncreconnect')?.addEventListener('click', () => location.reload());
     document.getElementById('nchome')?.addEventListener('click', () => {
       location.href = location.pathname;
     });
+    startReconnectCountdown(app, 30, () => location.reload());
   });
 }
 

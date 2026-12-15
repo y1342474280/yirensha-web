@@ -703,6 +703,8 @@ class DeckManager {
         role="button" tabindex="0" draggable="true"
         title="${esc(c.name)} · ${dk.ok ? '单击加入牌堆；拖到牌河也可加入' : esc(dk.why)}">
       ${cardImgHtml(c.name, 'cimg')}
+      <span class="dkpoolcost" aria-hidden="true"><b>1</b><i>灵</i></span>
+      <span class="dkpoolname">${esc(c.name)}</span>
       <button class="dkpoolinfo" data-pool-detail="${id}" title="查看完整卡牌信息" aria-label="查看 ${esc(c.name)} 详情">i</button>
       <span class="dkpooladd" aria-hidden="true">＋</span>
       <span class="dkpoolcount ${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length ? 'on' : ''}">${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length ? `×${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length}` : ''}</span>
@@ -994,7 +996,10 @@ class DeckManager {
         <div class="dkmhead">
           <button class="dkbtn dkmback" id="dkmback" title="返回卡组列表">‹ 卡组</button>
           <div class="dkmheadinfo">
-            <input class="dkmtitleinput" id="dkname" value="${esc(this.draftName)}" maxlength="20" aria-label="卡组名称" />
+            <div class="dkmnamerow">
+              <b class="dkmheadtitle" id="dknametitle">${esc(this.draftName) || '未命名卡组'}</b>
+              <button class="dkbtn sm dkmrename" id="dkrename" title="重命名卡组">重命名</button>
+            </div>
             <div class="dkmheadsub">${hero ? `英雄 · ${esc(hero)}` : '⚠ 未绑定英雄，不能设为对战卡组'}</div>
           </div>
           <button class="dkbtn dkmclose" id="dkclose">关闭</button>
@@ -1095,12 +1100,39 @@ class DeckManager {
       if (chev) chev.textContent = this.mainCollapsed ? '▸' : '▾';
       q('#dkmfold')!.setAttribute('aria-expanded', String(!this.mainCollapsed));
     };
-    const nameInp = this.root.querySelector<HTMLInputElement>('#dkname')!;
-    nameInp.onchange = () => {
-      this.draftName = nameInp.value;
-      this.flush();
-      this.setStatus('名称已保存');
-    };
+    // 标题 + 重命名：默认不放大输入框，点「重命名」才就地变输入框
+    const rename = this.root.querySelector<HTMLButtonElement>('#dkrename');
+    if (rename)
+      rename.onclick = () => {
+        const title = this.root.querySelector<HTMLElement>('#dknametitle');
+        if (!title) return;
+        const inp = document.createElement('input');
+        inp.className = 'dkmtitleinput';
+        inp.id = 'dkname';
+        inp.value = this.draftName;
+        inp.maxLength = 20;
+        inp.setAttribute('aria-label', '卡组名称');
+        title.replaceWith(inp);
+        inp.focus();
+        inp.select();
+        let done = false;
+        const commit = (): void => {
+          if (done) return;
+          done = true;
+          this.draftName = inp.value.trim() || this.draftName;
+          this.flush();
+          this.setStatus('名称已保存');
+          this.render();
+        };
+        inp.onchange = commit;
+        inp.onblur = commit;
+        inp.onkeydown = (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            commit();
+          }
+        };
+      };
     this.bindIo();
     this.bindEditRows();
     this.bindHeroPicker();

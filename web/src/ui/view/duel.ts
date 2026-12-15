@@ -63,51 +63,51 @@ function energyPips(seat: SeatVM): string {
   return `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}${'<i class="over on"></i>'.repeat(over)}</span>`;
 }
 
-/** 角色卡：头像、生命、灵能、攻击、等阶、英雄技能。桌面在左，手机压缩成窄条。 */
+/** 角色卡：立绘铺满左栏，档案信息叠在立绘下缘；手机压缩成窄条。 */
 function heroPanel(seat: SeatVM): string {
   const badges = seat.status
     .slice(0, 3)
     .map((s) => `<span class="hp-badge${s.bad ? ' bad' : ''}" title="${esc(s.tip)}">${esc(s.label)}</span>`)
     .join('');
+  const art = seat.portrait
+    ? `<span class="hp-art" style="background-image:url('${esc(seat.portrait)}')" aria-hidden="true"></span>`
+    : '';
   return `<section class="hero-panel ${seat.isMe ? 'me' : 'opp'}${seat.active ? ' active' : ''}" data-seat="${seat.p}" aria-label="${esc(seat.side)}角色">
-    <div class="hp-head">
-      ${avatarHtml(seat)}
-      <div class="hp-id">
-        <b class="hp-side">${esc(seat.side)}${seat.active ? '<span class="tag">行动</span>' : ''}</b>
-        <span class="hp-hero" title="${esc(seat.hero)} · ${esc(seat.heroTitle)}">${esc(seat.hero)}</span>
+    ${art}
+    <div class="hp-body">
+      <div class="hp-head">
+        ${avatarHtml(seat)}
+        <div class="hp-id">
+          <b class="hp-side">${esc(seat.side)}${seat.active ? '<span class="tag">行动</span>' : ''}</b>
+          <span class="hp-hero" title="${esc(seat.hero)} · ${esc(seat.heroTitle)}">${esc(seat.hero)}</span>
+        </div>
+        <span class="hp-hp" title="生命 ${seat.hp}/${seat.maxHp}"><b>${seat.hp}</b><i>/${seat.maxHp}</i></span>
       </div>
-      <span class="hp-hp" title="生命 ${seat.hp}/${seat.maxHp}"><b>${seat.hp}</b><i>/${seat.maxHp}</i></span>
+      <div class="hp-bar${seat.low ? ' low' : ''}">
+        <i style="width:${seat.hpPct}%"></i>
+        ${seat.armor > 0 ? `<s>甲 ${seat.armor}</s>` : ''}
+      </div>
+      <div class="hp-meta">
+        <span class="hp-energy" title="灵能 ${seat.energy}/${seat.energyMax}">${energyPips(seat)}<b>${seat.energy}</b><i>/${seat.energyMax}</i></span>
+        <span class="hp-atk" title="${esc(seat.atkTip)}">${ICON.attack}<b>${seat.atk}</b></span>
+        ${tiersHtml(seat.tiers)}
+      </div>
+      <div class="hp-sub"><span>手牌 <b>${seat.handCount}</b></span><span>牌堆 <b>${seat.deckCount}</b></span></div>
+      <div class="hp-skills" aria-label="英雄技能">${skillsHtml(seat)}</div>
+      ${badges ? `<div class="hp-badges">${badges}</div>` : ''}
     </div>
-    <div class="hp-bar${seat.low ? ' low' : ''}">
-      <i style="width:${seat.hpPct}%"></i>
-      ${seat.armor > 0 ? `<s>甲 ${seat.armor}</s>` : ''}
-    </div>
-    <div class="hp-meta">
-      <span class="hp-energy" title="灵能 ${seat.energy}/${seat.energyMax}">${energyPips(seat)}<b>${seat.energy}</b><i>/${seat.energyMax}</i></span>
-      <span class="hp-atk" title="${esc(seat.atkTip)}">${ICON.attack}<b>${seat.atk}</b></span>
-      ${tiersHtml(seat.tiers)}
-    </div>
-    <div class="hp-sub"><span>手牌 <b>${seat.handCount}</b></span><span>牌堆 <b>${seat.deckCount}</b></span></div>
-    <div class="hp-skills" aria-label="英雄技能">${skillsHtml(seat)}</div>
-    ${badges ? `<div class="hp-badges">${badges}</div>` : ''}
   </section>`;
-}
-
-function emptySlot(kind: 'equip' | 'status', idx: number): string {
-  const weapon = kind === 'equip' && idx === 0;
-  const mark = kind === 'status' ? '态' : weapon ? '武' : '宝';
-  const tip = kind === 'status' ? '状态区：规则无槽位上限' : weapon ? '武器槽：1' : '宝具槽';
-  return `<div class="fslot empty ${kind}${weapon ? ' weapon' : ''}" title="${tip}"><i>${mark}</i></div>`;
 }
 
 function zoneGroup(kind: 'equip' | 'status', cells: FieldCellVM[], slots: number, seat: SeatVM): string {
   const n = Math.max(slots, cells.length);
-  const empties = Array.from({ length: Math.max(0, n - cells.length) }, (_, i) => emptySlot(kind, cells.length + i)).join('');
   const label = kind === 'equip' ? '装备区' : '状态区';
   const count = `${cells.length}`;
   return `<div class="zgroup ${kind}">
     <div class="zcap"><span>${label}</span><i>${count}</i></div>
-    <div class="zgrid" style="--slots:${n}" aria-label="${esc(seat.side)}${label}">${cells.map(fieldCell).join('')}${empties}</div>
+    <div class="zgrid${cells.length ? '' : ' vacant'}" style="--slots:${n}" aria-label="${esc(seat.side)}${label}">${cells
+      .map(fieldCell)
+      .join('')}</div>
   </div>`;
 }
 
@@ -166,6 +166,7 @@ function handCard(c: CardVM, idx: number): string {
     ${c.art}
     <span class="cost${c.cost === 0 ? ' free' : ''}"><b>${c.cost === 0 ? '免' : c.cost}</b><i>${c.cost === 0 ? '费' : '灵'}</i></span>
     ${c.legendary ? '<span class="legend">传</span>' : ''}
+    <span class="cname-strip" title="${esc(c.name)}">${esc(c.name)}</span>
   </div>`;
 }
 
@@ -196,6 +197,18 @@ function resonanceBar(vm: DuelVM): string {
   </div>`;
 }
 
+function dockSkillsHtml(seat: SeatVM): string {
+  if (seat.skills.length === 0) return '';
+  return `<div class="dockskills" aria-label="英雄技能">${seat.skills
+    .map(
+      (s) =>
+        `<button type="button" class="heroskill${s.ready ? ' ready' : ''}" data-heroskill="${esc(s.name)}" title="${esc(
+          s.tip,
+        )}" ${s.ready ? '' : 'disabled'}>${esc(s.name)}</button>`,
+    )
+    .join('')}</div>`;
+}
+
 function dockHtml(vm: DuelVM): string {
   const d = vm.dock;
   const parts: string[] = [];
@@ -215,6 +228,7 @@ function dockHtml(vm: DuelVM): string {
   parts.push('</div>');
 
   parts.push(`<div class="docktools">
+    ${dockSkillsHtml(vm.mySeat)}
     <div class="dtzones">
       <button class="dtzone${vm.mySeat.riverHot ? ' hot' : ''}" data-z="river" data-zp="${vm.me}" title="我方牌河：点击查看">
         <span class="dzi">${ICON.river}</span><b>${vm.mySeat.riverCount}</b><i>牌河</i>
@@ -239,14 +253,15 @@ function dockHtml(vm: DuelVM): string {
       <button class="btn atkbtn" id="atk" title="${esc(d.atkTip)}" ${d.canAttack ? '' : 'disabled'}>
         <span class="ai">${ICON.attack}</span><span class="al">攻击</span><b>${d.atk}</b>
       </button>
-      <button class="btn primary endbtn" id="end" ${d.canEnd ? '' : 'disabled'}><span>结束</span><small>回合</small></button>
+      <button class="btn endbtn${d.canEnd && !d.hand.some((c) => c.enabled) ? ' primary' : ''}" id="end" ${d.canEnd ? '' : 'disabled'}><span>结束</span><small>回合</small></button>
     </div>
   </div>`);
   return parts.join('');
 }
 
-function logHtml(vm: DuelVM): string {
-  const rows = vm.log
+/** 战报正文（导出给测试做「界面不出现 P0/P1/HP」的断言）。 */
+export function logRowsHtml(rows: DuelVM['log']): string {
+  return rows
     .map((row) => {
       if (row.cls.startsWith('head')) {
         const inner = esc(row.text.replace(/^[─=\s]+|[─=\s]+$/g, ''));
@@ -259,17 +274,20 @@ function logHtml(vm: DuelVM): string {
       return `<div class="l ${row.cls}">${h}</div>`;
     })
     .join('');
+}
+
+function logHtml(vm: DuelVM): string {
+  const rows = logRowsHtml(vm.log);
+  const body = rows || `<div class="logempty">
+      <span class="leseal">续</span>
+      <b>待续</b>
+      <i>落子之后，战报在此展开</i>
+    </div>`;
   return `<div class="loghead"><span>战报</span><i>${vm.gameOver != null ? '终局' : `第 ${vm.turn} 回合`}</i></div>
-    <div class="loginner">${rows || '<div class="l notice">对局开始</div>'}<div class="logend">— 待续 —</div></div>`;
+    <div class="loginner">${body}${rows ? '<div class="logend">— 待续 —</div>' : ''}</div>`;
 }
 
 function sidebarHtml(vm: DuelVM): string {
-  const deck = vm.deck
-    .map(
-      (d) =>
-        `<div class="deckpile${d.mine ? ' mine' : ''}" title="${d.label}牌堆剩余 ${d.count} 张"><span class="dp-label">${d.label}</span><span class="dp-art" aria-hidden="true"><i></i><i></i><i></i></span><b>${d.count}</b><small>牌堆</small></div>`,
-    )
-    .join('');
   const chain = vm.chain.length
     ? `<div class="chainbox"><h4>连锁<i>优先 ${esc(vm.priority)}</i></h4><div class="chainlist">${vm.chain
         .map(
@@ -278,9 +296,7 @@ function sidebarHtml(vm: DuelVM): string {
         )
         .join('')}</div></div>`
     : '';
-  return `<div class="k-decks">${deck}</div>${chain}
-    <div class="logwrap" id="log">${logHtml(vm)}</div>
-    ${vm.logOpen ? '<button type="button" class="fs-close logclose" id="logclose" aria-label="关闭战报">✕</button>' : ''}`;
+  return `${chain}<div class="logwrap" id="log">${logHtml(vm)}</div>`;
 }
 
 /**
@@ -315,6 +331,7 @@ export function composeDuel(vm: DuelVM): DuelLayout {
       <button type="button" class="k-iconbtn" id="rules" title="随时查阅规则与词条">${ICON.rules}</button>
       <button type="button" class="k-iconbtn" id="timing" title="时点模式：自动 / 手动 / 关闭">${ICON.timing}<span>${vm.timingMode === 'auto' ? '自动' : vm.timingMode === 'manual' ? '手动' : '关闭'}</span></button>
       <button type="button" class="k-iconbtn${vm.logOpen ? ' on' : ''}" id="logtab" title="战报">${ICON.log}<span>战报</span></button>
+      ${vm.logOpen ? `<button type="button" class="k-iconbtn logclose" id="logclose" title="关闭战报" aria-label="关闭战报">${ICON.close}</button>` : ''}
     </div>`;
 
   const stage = `<div class="board">

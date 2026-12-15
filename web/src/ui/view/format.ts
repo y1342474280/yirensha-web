@@ -13,6 +13,20 @@ export function kwd(text: string, keywords: string[]): string {
   return esc(text).replace(re, '<b class="kwb">$1</b>');
 }
 
+/**
+ * 引擎文案 → 界面文案。引擎日志里写死的 P0/P1 与 `40HP` 不能直接露给玩家：
+ *   · P0/P1 → 先手/后手（战报是共屏信息，不做「我方/对手」视角区分）
+ *   · 40HP / 40 HP → 40 生命
+ * 所有来自 core 的日志、标签都走这一个函数，避免各屏各写一套替换。
+ */
+export function cnLog(line: string): string {
+  return line
+    .replace(/P0/g, '先手')
+    .replace(/P1/g, '后手')
+    .replace(/(\d+)\s*HP/g, '$1 生命')
+    .replace(/\bHP\b/g, '生命');
+}
+
 /** 「1/1/0」→「法术1·装备1·状态0」 */
 export function prettyTiers(s: string): string {
   return s.replace(/(\d+)\/(\d+)\/(\d+)/g, '法术$1·装备$2·状态$3');

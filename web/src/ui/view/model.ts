@@ -4,7 +4,9 @@
  * 这一层不碰 DOM，也不发意图 —— 视图函数只认这份 VM，交互仍由 app.ts 编排。
  */
 
-import { Engine, canAttackOutOfTurn, canPlay, canUseActive, costOf } from '../../core/rules';
+import { Engine, attackLimit, canAttackOutOfTurn, canEndTurn, canPlay, canUseActive, costOf } from '../../core/rules';
+import { heroAttackFree } from '../../core/heroMods';
+import { cnLog } from './format';
 import { GameState } from '../../core/state';
 import { KEYWORDS, isLegendary } from '../../core/deck';
 import { heroDef, isHero } from '../../core/heroes';
@@ -69,6 +71,7 @@ export interface SeatVM {
   heroTitle: string;
   avatar: string;
   avatarText: string;
+  portrait: string;
   active: boolean;
   hp: number;
   maxHp: number;
@@ -168,9 +171,9 @@ const PHASE_LABEL: Record<string, string> = {
   end: '结束阶段',
 };
 
-function heroAvatar(hero: string): { src: string; text: string } {
-  const src = HERO_ART[hero]?.avatar ?? '';
-  return { src, text: hero ? hero.slice(0, 1) : '？' };
+function heroAvatar(hero: string): { src: string; text: string; portrait: string } {
+  const art = HERO_ART[hero];
+  return { src: art?.avatar ?? '', text: hero ? hero.slice(0, 1) : '？', portrait: art?.portrait ?? '' };
 }
 
 function statusItems(st: GameState, p: PlayerId): SeatVM['status'] {
@@ -308,9 +311,9 @@ function fieldCells(st: GameState, p: PlayerId, mine: boolean, src: DuelSource):
   });
 }
 
-/** 战报行分类；保留旧版配色语义。 */
+/** 战报行分类；保留旧版配色语义。所有引擎文案先过 cnLog。 */
 export function logRow(raw: string, isLast: boolean): LogRow {
-  const text = raw.replace(/^\n+/, '');
+  const text = cnLog(raw).replace(/^\n+/, '');
   if (text.startsWith('───') || text.startsWith('===')) return { text, cls: 'head' };
   let cls = '';
   if (text.includes('伤害')) cls = 'dmg';
@@ -354,6 +357,7 @@ export function buildDuelVM(src: DuelSource): DuelVM {
       heroTitle: isHero(hero) ? heroDef(hero).title : '尚未绑定英雄',
       avatar: av.src,
       avatarText: av.text,
+      portrait: av.portrait,
       active,
       hp: ps.hp,
       maxHp: ps.maxHp,
@@ -419,9 +423,12 @@ export function buildDuelVM(src: DuelSource): DuelVM {
     if (st.phase !== 'play' || st.gameOver != null || src.pending) return false;
     const p = me;
     if (st.active !== p && !canAttackOutOfTurn(st, p)) return false;
-    const limit = st.weaponOf(p) != null && st.name(st.weaponOf(p)!) === '细风扶柳剑' ? 2 : 1;
-    if (st.p[p].attacksUsed >= limit) return false;
-    return st.p[p].swiftCharge || st.p[p].energy >= 1;
+    // 攻击次数口径只有 core 一份：细风扶柳剑（融合也算）、狂暴、attackLimitBonus 都在里面
+    if (st.p[p].attacksUsed >= attackLimit(st, p)) return false;
+    if (st.p[p].swiftCharge || heroAttackFree(st, p)) return true;
+    // 迅捷武器（含月下美人月相、干将/莫邪装备回合）由 core 的 weaponHasKw 判定
+    const w = st.weaponOf(p);
+    return (w != null && eng.weaponHasKw(st, w, '迅捷')) || st.p[p].energy >= 1;
   })();
 
   const canAct =
@@ -470,12 +477,10 @@ export function buildDuelVM(src: DuelSource): DuelVM {
       atk: totalAtk(st, me),
       atkTip: atkTip(st, me),
       canEnd:
-        st.phase === 'play' &&
-        st.gameOver == null &&
+        canEndTurn(st, me) &&
         !src.pending &&
         !src.resonPending &&
-        !src.busy &&
-        st.active === me,
+        !src.busy,
       handCount: hand.length,
     },
     status: {

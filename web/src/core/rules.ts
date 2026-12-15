@@ -440,11 +440,20 @@ function canPlayAtPoint(st: GameState, p: PlayerId, card: CardId, point: TimingP
   }
   return { ok: true, hint: `${POINT_CN[point]}可发动｜费用 ${c.cost}` };
 }
-function attackLimit(st: GameState, p: PlayerId) {
+/**
+ * 本回合还能普通攻击几次（纯查询，界面提示与引擎结算共用这一份口径）。
+ * 细风扶柳剑按融合来源判、狂暴 +1、临时加成 attackLimitBonus 都算在内。
+ */
+export function attackLimit(st: GameState, p: PlayerId) {
   const w = st.weaponOf(p);
   const base = w != null && st.fusionSources(w).includes("细风扶柳剑") ? 2 : 1;
   const rage = st.fieldHas(p, "狂暴") ? 1 : 0;
   return base + st.p[p].attackLimitBonus + rage;
+}
+
+/** 此刻能否结束回合（纯查询）：出牌阶段、对局未结束、且轮到该玩家。 */
+export function canEndTurn(st: GameState, p: PlayerId): boolean {
+  return st.phase === "play" && st.gameOver == null && st.active === p;
 }
 /** 无条件型共鸣的纯状态查询；客户端掩码视图也可安全调用。 */
 function freeResonanceCards(st: GameState, p: PlayerId): CardId[] {

@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node tools/build_css.mjs && node tools/opt_hero_art.mjs && node tools/gen_hero_art.mjs && esbuild src/main.ts --bundle --format=iife --target=es2020 --loader:.css=text --outfile=dist/bundle.js",
     "build:css": "node tools/build_css.mjs",
-    "build:worker": "npm run build && node tools/gen_assets.mjs && esbuild src/worker/index.ts --bundle --format=esm --target=es2022 --outfile=dist/worker.js",
+    "build:worker": "npm run build && node tools/gen_assets.mjs && esbuild src/worker/index.ts --bundle --format=esm --target=es2022 --outfile=dist/worker.js && node tools/check_build_sync.mjs",
+    "check:build": "node tools/check_build_sync.mjs",
     "cards": "python tools/gen_cards.py",
     "cards:clauses": "node tools/gen_card_clauses.mjs",
     "parity:rec": "node tools/gen_pilot_parity.mjs",

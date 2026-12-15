@@ -3,7 +3,7 @@
  * 这是"我看不见代码但能相信它"的依据：每条规则都有可执行的断言。
  */
 
-import { Engine, attackTargets, canAttackOutOfTurn, canPlay, canPlayAtPoint, canUseActive, costOf, speedOf, upgradeNote } from '../src/core/rules';
+import { Engine, attackLimit, attackTargets, canAttackOutOfTurn, canEndTurn, canPlay, canPlayAtPoint, canUseActive, costOf, speedOf, upgradeNote } from '../src/core/rules';
 import { canPlayReactive, timingOf } from '../src/core/timing';
 import { IMPLEMENTED, EFFECTS, PREVENTS, damageTargets } from '../src/core/effects';
 import { dealDamage, healPlayer } from '../src/core/combat';
@@ -34,6 +34,9 @@ import { LEGACY_REQUIREMENTS } from '../src/core/requires';
 import { LEGACY_TIMING } from '../src/core/timing';
 import { diffSnap, pilotSnapshots } from './pilotParity';
 import { PILOT_PARITY_BASELINE } from './pilotParity.baseline';
+import { cnLog } from '../src/ui/view/format';
+import { logRowsHtml } from '../src/ui/view/duel';
+import { buildDuelVM, logRow } from '../src/ui/view/model';
 
 // 只在 Node 里跑，浏览器构建不包含这个文件
 declare const process: { exit(code: number): never };
@@ -8957,6 +8960,90 @@ console.log('\n【P1 · parity 快照稳定键】');
     s.cards.filter((k, i) => s.cards.indexOf(k) !== i).map((k) => `${s.name}: ${k}`),
   );
   ok('同一剧本内 cards 稳定键唯一', dup.length === 0, dup.slice(0, 5).join('；'));
+}
+
+// ================================================================ 界面文案与可用性
+
+console.log('\n【界面 · 战报文案不露引擎黑话】');
+{
+  eq('P0 → 先手', cnLog('P0 打出【星陨】'), '先手 打出【星陨】');
+  eq('P1 → 后手', cnLog('P1 受到 3 点伤害'), '后手 受到 3 点伤害');
+  eq('40HP → 40 生命', cnLog('P0 英雄 (40HP)'), '先手 英雄 (40 生命)');
+  eq('带空格 40 HP → 40 生命', cnLog('后手 40 HP'), '后手 40 生命');
+  const rows = ['P0 40HP / P1 40HP｜初始等阶 法术1·装备1·状态0', 'P0 打出【星陨】→ P1 34HP'].map(
+    (r, i) => logRow(r, i === 1),
+  );
+  const html = logRowsHtml(rows);
+  ok('战报 HTML 不出现 P0/P1', !/P[01]/.test(html));
+  ok('战报 HTML 不出现 HP', !/HP/.test(html));
+  ok('战报 HTML 出现「40 生命」', html.includes('40 生命'));
+  const head = logRowsHtml([logRow('─── 第 2 回合 · P0 ───', false)]);
+  ok('回合标记同样转写（不出现 P0）', !/P0/.test(head) && head.includes('先手'));
+}
+
+console.log('\n【界面 · 可用性与引擎一致】');
+{
+  // 用掩码视图的副本建 VM：真实界面拿到的就是 viewOf 后的状态，
+  // 且 fromState 的只读引擎不会挂到测试里那台“活”引擎的 st 上。
+  const vmOf = (eng: Engine, me: PlayerId = 0) =>
+    buildDuelVM({
+      st: hydrateView(viewOf(eng.st, me)),
+      me,
+      solo: false,
+      pending: null,
+      resonPending: null,
+      thinking: null,
+      aiPlanning: false,
+      busy: false,
+      handOpen: true,
+      logOpen: false,
+      juezhiConfirm: null,
+    });
+
+  {
+    const { eng } = fresh();
+    eng.st.placeToField(mint(eng, 0, '细风扶柳剑'), 0);
+    eng.st.p[0].energy = 0;
+    eq('细风扶柳剑：本回合攻击上限 2', attackLimit(eng.st, 0), 2);
+    ok('细风扶柳剑：UI 攻击可用（迅捷武器 0 灵能）', vmOf(eng).dock.canAttack);
+    ok('细风扶柳剑：引擎第一次攻击成立', await eng.attack({ kind: 'hero', player: 1 }));
+    ok('细风扶柳剑：引擎第二次攻击成立', await eng.attack({ kind: 'hero', player: 1 }));
+    ok('细风扶柳剑：两次后 UI 与引擎一致禁用', !vmOf(eng).dock.canAttack);
+    ok('细风扶柳剑：引擎第三次攻击被拒', (await eng.attack({ kind: 'hero', player: 1 })) === false);
+  }
+
+  {
+    const { eng } = fresh();
+    eng.st.placeToField(mint(eng, 0, '狂暴'), 0);
+    eq('狂暴：攻击上限 1 + 1', attackLimit(eng.st, 0), 2);
+    eng.st.p[0].energy = 2;
+    ok('狂暴：UI 允许攻击', vmOf(eng).dock.canAttack);
+    await eng.attack({ kind: 'hero', player: 1 });
+    eq('狂暴：第一次攻击后计数 1', eng.st.p[0].attacksUsed, 1);
+    ok('狂暴：UI 仍允许第二击', vmOf(eng).dock.canAttack);
+    await eng.attack({ kind: 'hero', player: 1 });
+    ok('狂暴：两次后 UI 禁用', !vmOf(eng).dock.canAttack);
+  }
+
+  {
+    const { eng } = fresh();
+    eng.st.p[0].attackLimitBonus = 1;
+    eq('attackLimitBonus：1 + 1 = 2', attackLimit(eng.st, 0), 2);
+    eng.st.p[0].attacksUsed = 1;
+    ok('attackLimitBonus：消耗 1 次后 UI 仍可攻击', vmOf(eng).dock.canAttack);
+    eng.st.p[0].attacksUsed = 2;
+    ok('attackLimitBonus：用完 2 次后 UI 禁用', !vmOf(eng).dock.canAttack);
+  }
+
+  {
+    const { eng } = fresh();
+    ok('轮到 P0：引擎允许结束回合', canEndTurn(eng.st, 0));
+    ok('轮到 P0：UI 可点结束回合', vmOf(eng).dock.canEnd);
+    ok('不是 P1 的回合：引擎不允许结束', !canEndTurn(eng.st, 1));
+    ok('不是 P1 的回合：UI 不可结束', !vmOf(eng, 1).dock.canEnd);
+    eng.st.phase = 'end';
+    ok('结束阶段不可重复结束', !canEndTurn(eng.st, 0));
+  }
 }
 
 // ================================================================ 结果

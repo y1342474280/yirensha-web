@@ -117,6 +117,12 @@ const screens = {
       await page.waitForTimeout(800);
     }
     await shot(page, '03-deck', vpName);
+    // 手机「添加卡牌」整屏卡池：3–4 列大卡 + 底部安全区
+    if (await page.locator('#dkmadd').count()) {
+      await page.click('#dkmadd');
+      await page.waitForTimeout(600);
+      await shot(page, '06-deck-add', vpName);
+    }
   },
   async rules(page, vpName) {
     await page.click('#rules');
@@ -126,10 +132,63 @@ const screens = {
   async duel(page, vpName) {
     await enterSolo(page);
     await shot(page, '02-duel', vpName);
+    // 手机战报抽屉：顶栏关闭按钮 + 点遮罩收起，要单独留证据
+    if (vpName === 'phone-land' && (await page.locator('#logtab').count())) {
+      await page.click('#logtab');
+      await page.waitForTimeout(500);
+      await shot(page, '02-duel-log', vpName);
+      await page.click('#logclose');
+      await page.waitForTimeout(400);
+      await shot(page, '02-duel-log-closed', vpName);
+    }
+  },
+  async offline(page, vpName) {
+    // 先导入预设卡组（否则会停在「先备一副卡组」拦截页），再连一个不存在的房间，
+    // 触发 main.ts 的 renderDisconnected()（房间码 + 重连倒计时 + 回大厅）
+    await page.click('#solo');
+    await page.waitForTimeout(350);
+    if (await page.locator('.gatepreset').count()) {
+      await page.locator('.gatepreset').first().click();
+      await page.waitForTimeout(1100);
+    }
+    await page.goto(base + '/index.html?room=DEMO', { waitUntil: 'load' });
+    await page.waitForSelector('.disconnect', { timeout: 12000 }).catch(() => {});
+    await page.waitForTimeout(700);
+    await shot(page, '05-offline', vpName);
+  },
+  async waiting(page, vpName) {
+    // 用 Playwright 的 WebSocket 路由假造一个「握手成功但迟迟不开局」的房间，
+    // 才能截到等待页（房间码 + 邀请链接 + 返回大厅）。不支持时跳过并说明。
+    if (typeof page.routeWebSocket !== 'function') {
+      console.log('SKIP waiting：当前 playwright-core 不支持 routeWebSocket');
+      return;
+    }
+    await page.routeWebSocket(/\/api\/room\/WAIT\/ws/, (ws) => {
+      ws.onMessage(() => {
+        ws.send(JSON.stringify({ type: 'welcome', seat: 0, playerKey: 'demo-key', room: 'WAIT' }));
+      });
+    });
+    await page.click('#solo');
+    await page.waitForTimeout(350);
+    if (await page.locator('.gatepreset').count()) {
+      await page.locator('.gatepreset').first().click();
+      await page.waitForTimeout(1000);
+    }
+    await page.goto(base + '/index.html?room=WAIT', { waitUntil: 'load' });
+    await page.waitForSelector('.wcode', { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, '07-waiting', vpName);
   },
 };
 
-const labels = { lobby: '01-lobby', duel: '02-duel', deck: '03-deck', rules: '04-rules' };
+const labels = {
+  lobby: '01-lobby',
+  duel: '02-duel',
+  deck: '03-deck',
+  rules: '04-rules',
+  offline: '05-offline',
+  waiting: '07-waiting',
+};
 
 for (const name of Object.keys(screens)) {
   if (only.length && !only.includes(name)) continue;

@@ -127,17 +127,66 @@ async function enterDuel(page) {
 }
 
 const flows = {
-  async lobby(page) {},
-  async duel(page) { await enterDuel(page); },
-  async deck(page) {
+  async lobby(page, vp) {
+    await audit(page, `lobby/${vp}`);
+  },
+  async duel(page, vp) {
+    await enterDuel(page);
+    await audit(page, `duel/${vp}`);
+    // 手机：抽屉展开态也要没有 tap-small / overflow
+    if (await page.locator('#logtab').count()) {
+      await page.click('#logtab');
+      await page.waitForTimeout(450);
+      await audit(page, `duel-log/${vp}`);
+      if (await page.locator('#logclose').count()) {
+        await page.click('#logclose');
+        await page.waitForTimeout(350);
+      }
+    }
+    // 弹窗：规则书全屏面板
+    if (await page.locator('#rules').count()) {
+      await page.click('#rules');
+      await page.waitForTimeout(500);
+      await audit(page, `duel-rules/${vp}`);
+      if (await page.locator('.rbclose').count()) await page.click('.rbclose');
+      await page.waitForTimeout(300);
+    }
+  },
+  async deck(page, vp) {
     await page.click('#mydecks');
     await page.waitForTimeout(600);
     if (await page.locator('.dkmdeck').count()) {
       await page.locator('.dkmdeck').first().click();
       await page.waitForTimeout(600);
     }
+    await audit(page, `deck/${vp}`);
+    // 手机「添加卡牌」整屏卡池
+    if (await page.locator('#dkmadd').count()) {
+      await page
+        .locator('#dkmadd')
+        .click({ timeout: 5000 })
+        .catch(() => page.locator('#dkmadd').evaluate((el) => el.click()));
+      await page.waitForTimeout(500);
+      await audit(page, `deck-add/${vp}`);
+    }
   },
-  async rules(page) { await page.click('#rules'); await page.waitForTimeout(600); },
+  async rules(page, vp) {
+    await page.click('#rules');
+    await page.waitForTimeout(600);
+    await audit(page, `rules/${vp}`);
+  },
+  async offline(page, vp) {
+    await page.click('#solo');
+    await page.waitForTimeout(350);
+    if (await page.locator('.gatepreset').count()) {
+      await page.locator('.gatepreset').first().click();
+      await page.waitForTimeout(900);
+    }
+    await page.goto(base + '/index.html?room=DEMO', { waitUntil: 'load' });
+    await page.waitForSelector('.disconnect', { timeout: 12000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await audit(page, `offline/${vp}`);
+  },
 };
 
 for (const name of Object.keys(flows)) {
@@ -150,8 +199,7 @@ for (const name of Object.keys(flows)) {
       continue;
     }
     try {
-      await flows[name](page);
-      await audit(page, `${name}/${vp}`);
+      await flows[name](page, vp);
     } catch (e) {
       console.log(`[${name}/${vp}] FAIL ${String(e.message).split('\n')[0]}`);
     }

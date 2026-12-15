@@ -63,7 +63,7 @@
 .brand-facts { display: flex; gap: 22px; margin-top: 10px; }
 .brand-facts li { display: flex; flex-direction: column; gap: 1px; }
 .brand-facts b { font-family: var(--font-num); font-size: 22px; color: var(--text); }
-.brand-facts span { font-size: 10px; color: var(--dim); letter-spacing: .16em; }
+.brand-facts span { font-size: 11px; color: var(--dim); letter-spacing: .16em; }
 
 .lobby-panel { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 20px; }
 .lgbtn {
@@ -117,7 +117,7 @@
 .gatepresets { display: flex; flex-direction: column; gap: 6px; }
 .gatepreset { min-height: var(--tap); padding: 8px 14px; }
 .gatepreset span { display: flex; flex-direction: column; gap: 1px; }
-.gatepreset small { font-size: 10px; }
+.gatepreset small { font-size: 11px; }
 .gatepreset em { font-style: normal; color: var(--gold-2); font-size: 11px; }
 
 /* 等待 / 断线 */
@@ -127,7 +127,7 @@
 .wtitle { font-family: var(--font-serif); font-size: 22px; letter-spacing: .12em; }
 .wsub2 { color: var(--dim); font-size: 12px; line-height: 1.8; max-width: 38em; }
 .wcode { font-family: var(--font-num); font-size: 38px; letter-spacing: .3em; color: var(--gold); }
-.wcodehint { color: var(--faint); font-size: 10px; letter-spacing: .5em; }
+.wcodehint { color: var(--faint); font-size: 11px; letter-spacing: .5em; }
 .wlink { display: flex; gap: 8px; width: 100%; align-items: center; }
 .wlink code { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: rgba(8, 14, 23, .7); color: var(--dim); font-size: 11px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wdots { display: flex; gap: 6px; }
@@ -166,3 +166,23 @@ html.portrait-gated body { overflow: hidden; }
 @keyframes rotate-hint { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 .orientation-inner h2 { font-family: var(--font-serif); font-size: 22px; letter-spacing: .14em; }
 .orientation-inner p { color: var(--dim); font-size: 12px; letter-spacing: .08em; }
+
+/* ---------------------------------------------------------- 断线页 */
+.disconnect .wcard { border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, rgba(14, 24, 39, .92), rgba(7, 12, 20, .96)); box-shadow: var(--shadow-2); }
+.wseal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  border: 1px solid rgba(201, 85, 63, .55);
+  background: rgba(201, 85, 63, .14);
+  color: #e8a493;
+  font-family: var(--font-serif);
+  font-size: 26px;
+  line-height: 1;
+  transform: rotate(-4deg);
+}
+.wcount { font-size: 12px; color: var(--dim); letter-spacing: .06em; }
+.wcount b { font-family: var(--font-num); font-size: 18px; color: var(--gold); margin: 0 2px; }

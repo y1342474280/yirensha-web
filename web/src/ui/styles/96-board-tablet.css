@@ -7,7 +7,7 @@
   .hero-panel .pavatar { width: 36px; height: 36px; }
   .hp-hero { font-size: 12px; }
   .hp-hp b { font-size: 20px; }
-  .hp-skills .heroskill { min-height: 34px; font-size: 9px; }
+  .hp-skills .heroskill { min-height: var(--tap); font-size: 10px; }
   .piles { gap: 3px; }
   .pile b { font-size: 15px; }
   .axis { height: 28px; }
