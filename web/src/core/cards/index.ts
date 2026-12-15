@@ -16,26 +16,41 @@ import type { CardModule } from './spec';
 
 import { bingChanDuXi } from './pilot/bingchanduxi';
 import { chuiLian } from './pilot/chuilian';
+import { diWuZhu } from './pilot/diwuzhu';
+import { fenChaLuKou } from './pilot/fenchalukou';
 import { fouJiTaiLai } from './pilot/foujitailai';
+import { fuGuangLveYing } from './pilot/fuguanglveying';
 import { fuHuoXiangYi } from './pilot/fuhuoxiangyi';
 import { fuYunChangLong } from './pilot/fuyunchanglong';
 import { jianXiangAi } from './pilot/jianxiangai';
 import { jingTiaoXiXuan } from './pilot/jingtiaoxixuan';
 import { kaiWuChanZhang } from './pilot/kaiwuchanzhang';
+import { kuiZeng } from './pilot/kuizeng';
+import { kuRongYiMuShenGuang } from './pilot/kurongyimushenguang';
 import { liuYunSuoYin } from './pilot/liuyunsuoyin';
+import { qingLeiLuo } from './pilot/qingleiluo';
 import { qiongBingDuMo } from './pilot/qiongbingdumo';
 import { shengFang } from './pilot/shengfang';
 import { shangXinQiHua } from './pilot/shangxinqihua';
+import { suiRenTongShen } from './pilot/suirementongshen';
 import { tiCui } from './pilot/ticui';
+import { tiaoZhuYou } from './pilot/tiaozhuyou';
+import { tiGu } from './pilot/tigu';
+import { tongXin } from './pilot/tongxin';
 import { wanLiTiaoYiTianLingGen } from './pilot/wanlitiaoyitianlinggen';
 import { wuWei } from './pilot/wuwei';
+import { wuCongYu } from './pilot/wucongyu';
+import { wuMingJian } from './pilot/wumingjian';
 import { xianXueGeMing } from './pilot/xianxuegeming';
 import { xingChenQiYuan } from './pilot/xingchenqiyuan';
 import { xingYun } from './pilot/xingyun';
+import { yiShouWeiGong } from './pilot/yishouweigong';
+import { yiShunFenXinHeChongTian } from './pilot/yishunfenxinhechongtian';
 import { yinXueJian } from './pilot/yinxuejian';
+import { zhengShiLiangYiDiGuanYuan } from './pilot/zhengshiliangyidiguanyuan';
 import { zhuanZhuGe } from './pilot/zhuanzhuge';
 
-/** 已迁移为模块的卡（P1 试点 + 第一批只挂 main 的卡） */
+/** 已迁移为模块的卡（P1 试点 + 第一批 + 第三批） */
 export const CARD_MODULES: readonly CardModule[] = [
   xingYun,
   xingChenQiYuan,
@@ -58,6 +73,22 @@ export const CARD_MODULES: readonly CardModule[] = [
   kaiWuChanZhang,
   zhuanZhuGe,
   fouJiTaiLai,
+  // 第三批（只挂 main，含 preDeclaredDamage）
+  tongXin,
+  fenChaLuKou,
+  diWuZhu,
+  zhengShiLiangYiDiGuanYuan,
+  wuMingJian,
+  tiaoZhuYou,
+  suiRenTongShen,
+  fuGuangLveYing,
+  qingLeiLuo,
+  tiGu,
+  wuCongYu,
+  yiShouWeiGong,
+  kuiZeng,
+  yiShunFenXinHeChongTian,
+  kuRongYiMuShenGuang,
 ];
 
 export const CARD_MODULE_NAMES: ReadonlySet<string> = new Set(CARD_MODULES.map((m) => m.name));

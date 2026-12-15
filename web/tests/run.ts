@@ -8582,7 +8582,7 @@ console.log('\n【P1 · 卡面完整性清单】');
     issues.length === 0,
     formatCardIssues(issues).slice(0, 800),
   );
-  eq('卡模块数（试点 5 + 第一批 15）', CARD_MODULES.length, 20);
+  eq('卡模块数（试点 5 + 第一批 15 + 第三批 15）', CARD_MODULES.length, 35);
   eq(
     '未迁移卡基线覆盖 = 卡表 - 试点',
     Object.keys(LEGACY_CLAUSES).length,

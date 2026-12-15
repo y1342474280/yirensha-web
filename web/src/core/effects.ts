@@ -10,6 +10,7 @@
 
 import { dealDamage, grantArmor, healPlayer } from './combat';
 import { MODULE_ACTIVES, MODULE_EFFECTS, MODULE_PREVENTS, MODULE_TRIGGERS } from './cards';
+import { isYuanman } from './cards/helpers';
 import { DAMAGE_CARDS } from './damageCards';
 import { EMBER_CARDS } from './ember';
 import { hasField } from './fields';
@@ -694,30 +695,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     st.say(`【后手】恢复所有灵能并抽到上限 ${st.p[p].handLimit}（补 ${drawN} 张）`);
   },
 
-  /** 造成 8 伤害；连击（本回合已打出过别的牌）额外恢复 1 灵能 */
-  async 轻雷落({ st, io, link }) {
-    const p = link.caster;
-    const t = await linkedDamageTarget(st, io, link);
-    await dealDamage(st, io, p, t, 8, { kind: 'spell', source: link.card });
-    if (st.playedThisTurn.length > 1) {
-      st.restoreEnergy(p, 1); // 恢复（截断）
-      st.say(`【轻雷落】连击：恢复 1 点灵能 → ${st.p[p].energy}`);
-    }
-  },
-
-  /** 连击：恢复所有灵能（未连击则无效果） */
-  /** 抽 1 + 5 伤（2026-12-02 修复：此前两句完全没实现）；连击：恢复所有灵能 */
-  async 浮光掠影({ st, io, link }) {
-    const p = link.caster;
-    st.draw(p, 1);
-    const t = await linkedDamageTarget(st, io, link, 5);
-    await dealDamage(st, io, p, t, 5, { kind: 'spell', source: link.card });
-    if (st.playedThisTurn.length > 1) {
-      st.refillEnergy(p);
-      st.say(`【浮光掠影】连击：恢复所有灵能 → ${st.p[p].energy}`);
-    }
-  },
-
   /** 减少对方 1 点非空灵能，下个自己回合开始获得 2 点灵能 */
   async 彼竭我盈({ st, link }) {
     const p = link.caster;
@@ -819,54 +796,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
   async 天命之子({ st, link }) {
     st.fortuneFixedBy = link.caster;
     st.say(`【天命之子】P${link.caster} 运势判定固定为 6、对方固定为 1（直到游戏结束）`);
-  },
-
-  /**
-   * 占卜：3，选一张加入手牌。
-   * 圆满：改为将其中最多 3 张**不同类型**的牌加入手中。
-   */
-  async 分岔路口({ st, io, link }) {
-    const p = link.caster;
-    const r = await scry(st, io, p, 3, { label: '分岔路口' });
-    // 放牌底不等于失去候选资格；只取仍在牌堆中的本次占卜牌。
-    const pool = r.viewed.filter((c) => st.cards[c].zone === 'deck');
-    if (pool.length === 0) {
-      st.say('【分岔路口】牌堆不足，效果不成立');
-      return;
-    }
-    if (isYuanman(st, p)) {
-      const picked = await io.askPick(p, {
-        title: '【分岔路口·圆满】选最多 3 张不同类型的牌加入手牌',
-        cards: [...pool],
-        labels: pool.map((c) => st.name(c)),
-        min: 1,
-        max: 3,
-        optional: false,
-      });
-      // 只收不同类型的：重复类型跳过（不是报错——卡面说的是"最多3张不同类型"）
-      const seen = new Set<string>();
-      const chosen: CardId[] = [];
-      for (const c of picked) {
-        const t = st.category(c);
-        if (seen.has(t)) continue;
-        seen.add(t);
-        chosen.push(c);
-      }
-      for (const c of chosen) st.place(c, 'hand', p);
-      st.say(`【分岔路口·圆满】${chosen.length} 张不同类型的牌加入手牌`);
-    } else {
-      const picked = await io.askPick(p, {
-        title: '【分岔路口】选 1 张加入手牌',
-        cards: [...pool],
-        labels: pool.map((c) => st.name(c)),
-        min: 1,
-        max: 1,
-        optional: false,
-      });
-      const c = picked[0] ?? pool[0];
-      st.place(c, 'hand', p);
-      st.say(`【分岔路口】【${st.name(c)}】加入手牌`);
-    }
   },
 
   /**
@@ -1280,34 +1209,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
    * 需要新钩子的三张（制蛮斧 / 寒香扇 / 不语钟）在注释里写明钩子在哪。
    * ================================================================ */
 
-  /** 对对方造成 5 伤害。连击额外 +2；聚神额外再 +2（两者可叠） */
-  async 剔骨({ st, io, link }) {
-    const p = link.caster;
-    let dmg = 5;
-    if (st.playedThisTurn.length > 1) {
-      dmg += 2;
-      st.say('【剔骨】连击：伤害 +2');
-    }
-    if (link.payload.jushen) {
-      dmg += 2;
-      st.say('【剔骨】聚神：伤害再 +2');
-    }
-    const t = await linkedDamageTarget(st, io, link);
-    await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
-  },
-
-  /** 对方抽 1 张，受到 8 伤害；连击此伤害获得贯通 */
-  async 馈赠({ st, io, link }) {
-    const p = link.caster;
-    const opp = other(p);
-    st.draw(opp, 1);
-    st.say('【馈赠】对方抽 1 张牌');
-    const trample = st.playedThisTurn.length > 1;
-    if (trample) st.say('【馈赠】连击：此伤害获得贯通');
-    const t = await linkedDamageTarget(st, io, link);
-    await dealDamage(st, io, p, t, 8, { kind: 'spell', trample, source: link.card });
-  },
-
   /** 破甲。造成 5 伤害，恢复等同**实际造成**伤害的生命 */
   async 饮民血({ st, io, link }) {
     const p = link.caster;
@@ -1320,53 +1221,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     if (res.dealt > 0) {
       healPlayer(st, p, res.dealt);
       st.say(`【饮民血】恢复 ${res.dealt} 点生命`);
-    }
-  },
-
-  /** 获得 6 点护甲，对对方造成等同**当前护甲值**的伤害 */
-  async 以守为攻({ st, io, link }) {
-    const p = link.caster;
-    grantArmor(st, p, 6);
-    const armor = st.p[p].armor;
-    st.say(`【以守为攻】当前护甲 ${armor}，对对方造成 ${armor} 点伤害`);
-    const t = await linkedDamageTarget(st, io, link);
-    await dealDamage(st, io, p, t, armor, { kind: 'spell', source: link.card });
-  },
-
-  /**
-   * 双方各执行一次升阶；圆满改为双方抽 2 张。
-   *
-   * 升阶仍受 5.2.3「最低优先」约束 —— 这里不能替玩家绕过规则，
-   * 所以按类别给出合法选项再问（没有合法类别就明说）。
-   */
-  async 同心({ st, io, link }) {
-    const p = link.caster;
-    if (isYuanman(st, p)) {
-      for (const q of [0, 1] as PlayerId[]) st.draw(q, 2);
-      st.say('【同心·圆满】双方各抽 2 张牌');
-      return;
-    }
-    const CN: Record<Category, string> = { spell: '法术', equip: '装备', status: '状态' };
-    for (const q of [0, 1] as PlayerId[]) {
-      const t = st.p[q].tiers;
-      const cats = (['spell', 'equip', 'status'] as Category[]).filter(
-        (c) => upgradeTier(t, c) !== null,
-      );
-      if (cats.length === 0) {
-        st.say(`【同心】P${q} 等阶已满，无法升阶`);
-        continue;
-      }
-      const idx = await io.askChoice(q, {
-        title: `【同心】P${q} 选择升阶类别（当前 ${tierLabel(t)}）`,
-        options: cats.map((c) => `升阶：${CN[c]} ${t[c]} → ${t[c] + 1}`),
-        note: '规则 5.2.3：只能升「最低」的类别。',
-      });
-      const c = cats[Math.max(0, Math.min(cats.length - 1, idx))];
-      const next = upgradeTier(t, c);
-      if (next) {
-        st.p[q].tiers = next;
-        st.say(`【同心】P${q} 升阶 → ${tierLabel(next)}`);
-      }
     }
   },
 
@@ -1486,36 +1340,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     if (tiers > 0) {
       const t = await linkedDamageTarget(st, io, link);
       await dealDamage(st, io, p, t, tiers, { kind: 'spell', source: link.card });
-    }
-  },
-
-  /** 双方恢复 6 点生命，溢出上限的恢复改为等量易伤；圆满翻倍 */
-  async 地巫祝({ st, link }) {
-    const p = link.caster;
-    const amount = isYuanman(st, p) ? 12 : 6;
-    if (amount === 12) st.say('【地巫祝·圆满】效果翻倍（各恢复 12）');
-    for (const q of [0, 1] as PlayerId[]) {
-      const healed = healPlayer(st, q, amount);
-      const over = amount - healed;
-      if (over > 0) {
-        st.grantVuln(q, over, '地巫祝');
-      }
-    }
-  },
-
-  /** 造成 3+攻击力 的伤害，抽取「实际伤害/5」（向下取整）张牌 */
-  async 乌从欲({ st, io, link }) {
-    const p = link.caster;
-    const w = st.weaponOf(p);
-    const atk = w != null ? st.cards[w].atk : st.p[p].baseAtk;
-    const dmg = 3 + atk;
-    st.say(`【乌从欲】3 + 攻击力 ${atk} → ${dmg} 点伤害`);
-    const t = await linkedDamageTarget(st, io, link);
-    const res = await dealDamage(st, io, p, t, dmg, { kind: 'spell', source: link.card });
-    const drawN = Math.floor(res.dealt / 5);
-    if (drawN > 0) {
-      st.draw(p, drawN);
-      st.say(`【乌从欲】实际伤害 ${res.dealt} → 抽 ${drawN} 张牌`);
     }
   },
 
@@ -1657,11 +1481,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
 
   /* ---------------- 装备：白板与「上场即生效」 ---------------- */
 
-  /** 5/2 白板武器（卡面只有风味文字） */
-  async 无名剑({ st }) {
-    st.say('【无名剑】5/2 白板武器，无附加效果');
-  },
-
   /** 攻击时若对方场上没有状态牌和装备牌，额外造成 2 伤害（钩子见 rules.resolveAttack） */
   async 制蛮斧({ st }) {
     st.say('【制蛮斧】在场上：攻击时若对方场上没有状态与装备，额外造成 2 伤害');
@@ -1770,30 +1589,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     const x = picked[0] ?? hand[0];
     st.toGrave(x);
     st.say(`【踏雪寻梅】弃置【${st.name(x)}】`);
-  },
-
-  /** 10 伤害；2 回合后对方回合结束时恢复 6；圆满：对方先恢复 10 再受 15 */
-  async 枯荣乙木神光({ st, io, link }) {
-    const p = link.caster;
-    const opp = other(p);
-    if (isYuanman(st, p)) {
-      healPlayer(st, opp, 10);
-      st.say('【枯荣乙木神光·圆满】对方恢复 10 点生命');
-      await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 15), 15, {
-        kind: 'spell',
-        source: link.card,
-      });
-      st.say('【枯荣乙木神光·圆满】对方受到 15 点伤害');
-      return;
-    }
-    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, 10), 10, {
-      kind: 'spell',
-      source: link.card,
-    });
-    // "2回合后，对方回合结束时恢复" → 对方回合（st.turn + 1）的 endTurn 结算
-    //（endTurn 里 heal 只在 d.p 自己的回合结束兑付，相位正确）
-    st.delayed.push({ kind: 'heal', p: opp, atTurn: st.turn + 1, amount: 6 });
-    st.say('【枯荣乙木神光】对方回合结束时恢复 6 点生命');
   },
 
   /** 2 + 对方已损失生命 30% 的伤害；连击比例升为 40% */
@@ -2222,61 +2017,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     await resolveJingpingchi(st, io, link.caster, link.card);
   },
 
-  /** 献祭装备槽换永久强化（三选一：攻击 +4 / 生命上限 +10 / 两者） */
-  async 碎刃通神({ st, io, link }) {
-    const p = link.caster;
-    const ps = st.p[p];
-    /*
-     * 槽位变少时，场上已有的宝具必须退回上限之内 ——
-     * 否则不变量直接破（fuzz 抓到过"宝具 3 个 > 槽位 2"）。
-     * 按 field 顺序把超出的部分送墓，与 placeToField 的溢出处理同口径。
-     */
-    const trimTreasures = () => {
-      const treasures = ps.field.filter((c) => st.sub(c) === '宝具');
-      let over = treasures.length - ps.treasureSlots;
-      for (const c of treasures) {
-        if (over <= 0) break;
-        st.toGrave(c);
-        over -= 1;
-      }
-    };
-    if (ps.treasureSlots <= 0) {
-      st.say('【碎刃通神】没有可献祭的装备槽');
-      return;
-    }
-    const both = ps.treasureSlots >= 2;
-    const options = both
-      ? ['攻击力 +4（献祭 1 槽）', '生命上限 +10（献祭 1 槽）', '两者（献祭 2 槽）']
-      : ['攻击力 +4（献祭 1 槽）', '生命上限 +10（献祭 1 槽）'];
-    const idx = await io.askChoice(p, {
-      title: '【碎刃通神】献祭装备槽，选择一项',
-      options,
-      hints: options.map(() => '永久'),
-      note: both ? '装备槽以宝具槽计（武器/宝具分开计数，见待定规则）。' : '仅剩 1 个槽，不能选择“两者”。',
-    });
-    if (idx < 0 || idx > 1 && !both) {
-      st.say('【碎刃通神】非法选项，效果不成立（未献祭槽位）');
-      return;
-    }
-    if (idx === 0) {
-      ps.treasureSlots -= 1;
-      ps.baseAtk += 4;
-      st.say(`【碎刃通神】攻击力 +4 → ${ps.baseAtk}`);
-    } else if (idx === 1) {
-      // 卡面只说"生命上限增加10"：上限加了，当前生命不跟着涨（2026-12-02 默认裁决，
-      // 之前多送了 10 点回复）
-      ps.treasureSlots -= 1;
-      ps.maxHp += 10;
-      st.say(`【碎刃通神】生命上限 +10 → ${ps.maxHp}（当前生命不变）`);
-    } else {
-      ps.treasureSlots -= 2;
-      ps.baseAtk += 4;
-      ps.maxHp += 10;
-      st.say(`【碎刃通神】攻击 +4、生命上限 +10（当前生命不变）`);
-    }
-    trimTreasures();
-  },
-
   /** 启动式效果在 ACTIVES['爵制']；打出此状态本身不附带一次弃牌。 */
   async 爵制({ st, link }) {
     st.say(`【爵制】已在场：主要阶段可弃两张手牌，随机获得同阶数、同类型牌`);
@@ -2535,41 +2275,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     const c = picked[0] ?? view[0];
     st.toBanished(c);
     st.say('【心腹之患】对方牌河的一张牌被除外');
-  },
-
-  /**
-   * 将所有手牌交给对手 → 对手暗置任意数量（哪些牌暗置不进战报）→
-   * 施放者选"获得暗置的"或"获得未暗置的"。
-   * （热座 UI 下"暗置"只是不写进日志，双方同屏时挡不住偷看 —— 引擎层面
-   * 隐藏信息通道仍是缺口，见 README。）
-   */
-  async 正始两仪·帝观元({ st, io, link }) {
-    const p = link.caster;
-    const opp = other(p);
-    const myHand = [...st.p[p].hand];
-    for (const c of myHand) st.place(c, 'hand', opp);
-    st.say(`【帝观元】P${p} 的 ${myHand.length} 张手牌全部交给对手`);
-    const oppHand = [...st.p[opp].hand];
-    if (oppHand.length === 0) {
-      st.say('【帝观元】对手没有手牌，效果结束');
-      return;
-    }
-    const picked = await io.askPick(opp, {
-      title: '【帝观元】暗置任意数量的手牌（不公开）',
-      cards: oppHand,
-      labels: oppHand.map((c) => st.name(c)),
-      min: 0,
-      max: oppHand.length,
-      optional: true,
-    });
-    const hidden = new Set(picked);
-    const idx = await io.askChoice(p, {
-      title: '【帝观元】获得哪一部分？',
-      options: [`获得暗置的手牌（${hidden.size} 张）`, `获得未暗置的手牌（${oppHand.length - hidden.size} 张）`],
-    });
-    const targets = oppHand.filter((c) => (idx === 0) === hidden.has(c));
-    for (const c of targets) st.place(c, 'hand', p);
-    st.say(`【帝观元】P${p} 获得了 ${targets.length} 张手牌`);
   },
 
   /** 游戏开始时标记牌底（见 setup）；发动时把标记牌和相邻各一张入手并本回合免费 */
@@ -2916,29 +2621,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
     }
     st.sneakReturn.push(...got);
     if (got.length > 0) st.say('【随风潜夜】回合结束时若它们还在你手牌，将返回原位');
-  },
-
-  /**
-   * 瞬发。将墓地所有含「易伤」字段的非法术牌移到场上，
-   * 对对方造成 当前回合数 + 移入数量 的伤害。
-   * （「易伤字段」按卡面文本含"易伤"判，同 fields.ts 的字段派生思路。）
-   */
-  async 一瞬焚心·鹤冲天({ st, io, link }) {
-    const p = link.caster;
-    const pool = st.p[p].grave.filter(
-      (c) => st.category(c) !== 'spell' && st.def(c).text.includes('易伤'),
-    );
-    // 移入数量为 0 只减少额外伤害，不取消“当前回合数”的基础伤害。
-    for (const c of pool) {
-      st.placeToField(c, p);
-      st.say(`【鹤冲天】墓地的【${st.name(c)}】移到场上`);
-    }
-    const dmg = st.turn + pool.length;
-    st.say(`【鹤冲天】回合数 ${st.turn} + 移入 ${pool.length} → 对对方造成 ${dmg} 点伤害`);
-    await dealDamage(st, io, p, await linkedDamageTarget(st, io, link, dmg), dmg, {
-      kind: 'spell',
-      source: link.card ?? undefined,
-    });
   },
 
   /**
@@ -3365,78 +3047,6 @@ export const LEGACY_EFFECTS: Record<string, EffectFn> = {
   /** 被动：状态持续期间自己造成的伤害 +2（钩子见 combat.fieldDamageMods） */
   async 明牌({ st }) {
     st.say('【明牌】在场上：手牌公开期间，自己造成的伤害 +2');
-  },
-
-  /**
-   * 从自己的装备区 / 状态区 / 手牌区 / 除外区任选两张调换位置。
-   * 圆满：可以调换 3 次。每次都要两张都"放得下"，否则该次不成立。
-   */
-  async 调杼柚({ st, io, link }) {
-    const p = link.caster;
-    const times = isYuanman(st, p) ? 3 : 1;
-    const zoneCN = (z: string) =>
-      z === 'hand' ? '手牌区' : z === 'banished' ? '除外区' : '装备/状态区';
-
-    for (let i = 0; i < times; i++) {
-      const pool = [
-        ...st.p[p].field,
-        ...st.p[p].hand,
-        ...st.p[p].banished.filter((c) => !st.cards[c].permanentlyBanished),
-      ];
-      if (pool.length < 2) {
-        st.say('【调杼柚】可调换的牌不足 2 张');
-        return;
-      }
-      const picked = await io.askPick(p, {
-        title: `【调杼柚】第 ${i + 1}/${times} 次：选择两张调换位置`,
-        cards: pool,
-        labels: pool.map((c) => `${st.name(c)}（${zoneCN(st.cards[c].zone)}）`),
-        min: 2,
-        max: 2,
-        optional: false,
-      });
-      const [a, b] = picked.length >= 2 ? picked : pool.slice(0, 2);
-      if (a === b) continue;
-      const za = st.cards[a].zone;
-      const zb = st.cards[b].zone;
-      // R-49：只有装备/状态能进自己的场上；法术不能借调换绕过类型限制。
-      const typeCanEnter = (c: CardId, zone: string): boolean =>
-        zone !== 'field' || st.category(c) !== 'spell';
-      if (!typeCanEnter(a, zb) || !typeCanEnter(b, za)) {
-        st.say(`【调杼柚】【${st.name(a)}】与【${st.name(b)}】的位置不合法，本次不调换`);
-        continue;
-      }
-      // 两张都先视为离开场上，再检查交换后的宝具槽；否则满槽时会把刚换下的牌误算成占位。
-      const remainingTreasures = st
-        .p[p]
-        .field.filter((c) => c !== a && c !== b && st.sub(c) === '宝具').length;
-      const enteringTreasures = [a, b].filter(
-        (c, i) => st.sub(c) === '宝具' && (i === 0 ? zb : za) === 'field',
-      ).length;
-      const extraSlots =
-        (st.fieldHas(p, '督山点灵令') ? 1 : 0) - (st.fieldHas(p, '愚赶山') ? 1 : 0);
-      const wuxian = st.fieldHas(p, '无限武装');
-      if (!wuxian && remainingTreasures + enteringTreasures > st.p[p].treasureSlots + extraSlots) {
-        st.say('【调杼柚】交换后宝具槽不足，本次不调换');
-        continue;
-      }
-      // 区域互换不是破坏，但离开场上仍要收回临时护甲、撤销持续修正等。
-      for (const [c, to] of [[a, zb], [b, za]] as const) {
-        if (st.cards[c].zone === 'field' && to !== 'field') {
-          st.detach(c);
-          st.onLeave(c, 'hand');
-        }
-      }
-      st.detach(a);
-      st.detach(b);
-      const land = (c: CardId, zone: typeof za) => {
-        if (zone === 'field') st.placeToField(c, p);
-        else st.place(c, zone, p);
-      };
-      land(a, zb);
-      land(b, za);
-      st.say(`【调杼柚】交换【${st.name(a)}】与【${st.name(b)}】的位置`);
-    }
   },
 
   /** 记录双方当前生命；此状态离场时把生命调回记录值（钩子见 state.onLeave） */
@@ -4024,13 +3634,6 @@ export const LEGACY_ACTIVES: Record<string, ActiveDef> = {
 
 /** 装备主动技总表 = 旧表 + 卡模块（模块优先） */
 export const ACTIVES: Record<string, ActiveDef> = { ...LEGACY_ACTIVES, ...MODULE_ACTIVES };
-
-/** 圆满：三类等阶全满 3 阶，**计入临时提升**（潜能爆发那类，v2.3 明确） */
-function isYuanman(st: GameState, p: PlayerId): boolean {
-  const t = st.p[p].tiers;
-  const b = st.p[p].tierBoost;
-  return t.spell + b >= 3 && t.equip + b >= 3 && t.status + b >= 3;
-}
 
 // ---------------------------------------------------------------- 被动光环
 

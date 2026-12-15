@@ -14,6 +14,13 @@ import type { CardId, PlayerId } from '../types';
 export const graveOf = (st: GameState, p: PlayerId): CardId[] =>
   st.p[p].grave.filter((c) => st.cards[c].zone === 'grave');
 
+/** 圆满：三类等阶全满 3 阶，**计入临时提升**（潜能爆发那类，v2.3 明确） */
+export function isYuanman(st: GameState, p: PlayerId): boolean {
+  const t = st.p[p].tiers;
+  const b = st.p[p].tierBoost;
+  return t.spell + b >= 3 && t.equip + b >= 3 && t.status + b >= 3;
+}
+
 /** 从一组卡里问玩家选一张 */
 export async function pickOne(
   st: GameState,
