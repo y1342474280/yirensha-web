@@ -5,14 +5,25 @@
  * 用法：node tools/ui-audit.mjs [lobby|gate|duel|deck|rules]
  */
 import { chromium } from 'playwright-core';
-import { existsSync, readdirSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const base = process.env.SHOT_BASE || 'http://127.0.0.1:8788';
 const only = process.argv.slice(2);
+
+/* 弹窗 / 终局状态用真实引擎夹具回放（与 ui-shots.mjs 同一份数据） */
+const fixtureBundle = resolve(root, 'dist/ui-fixtures.mjs');
+execFileSync(
+  resolve(root, 'node_modules/.bin/esbuild'),
+  ['tools/mk_ui_fixtures.ts', '--bundle', '--format=esm', '--platform=node', '--target=node18', `--outfile=${fixtureBundle}`],
+  { cwd: root, stdio: 'ignore' },
+);
+const { buildFixtures } = await import(pathToFileURL(fixtureBundle).href);
+const FIXTURES = buildFixtures();
 
 function findChrome() {
   if (process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
@@ -36,6 +47,8 @@ const VIEWPORTS = {
 };
 const browser = await chromium.launch({ executablePath: findChrome(), args: ['--no-sandbox'] });
 const errors = [];
+/** 每屏审计结果，最后写进 audit.txt */
+const RECORDS = [];
 
 async function audit(page, label) {
   const result = await page.evaluate(() => {
@@ -86,6 +99,14 @@ async function audit(page, label) {
     }
     return { vw, vh, issues: issues.slice(0, 40) };
   });
+  const counts = { overflow: 0, tapSmall: 0, textClip: 0, other: 0 };
+  for (const i of result.issues) {
+    if (i.kind.includes('overflow') || i.kind.startsWith('out-of-viewport')) counts.overflow += 1;
+    else if (i.kind === 'tap-small') counts.tapSmall += 1;
+    else if (i.kind === 'text-clip') counts.textClip += 1;
+    else counts.other += 1;
+  }
+  RECORDS.push({ label, total: result.issues.length, ...counts });
   if (result.issues.length) {
     console.log(`\n[${label}]`);
     for (const i of result.issues) console.log(` - ${i.kind}: ${i.sel} "${i.text}" ${i.extra}`);
@@ -126,6 +147,19 @@ async function enterDuel(page) {
   await page.waitForTimeout(400);
 }
 
+const ROOM_STATES = ['TIER', 'TGT', 'PCK', 'SCR', 'RSP', 'GOV'];
+
+async function ensurePreset(page) {
+  const has = await page.evaluate(() => !!localStorage.getItem('kapaiDecks.v1'));
+  if (has) return;
+  await page.click('#solo');
+  await page.waitForTimeout(350);
+  if (await page.locator('.gatepreset').count()) {
+    await page.locator('.gatepreset').first().click();
+    await page.waitForTimeout(1200);
+  }
+}
+
 const flows = {
   async lobby(page, vp) {
     await audit(page, `lobby/${vp}`);
@@ -133,6 +167,22 @@ const flows = {
   async duel(page, vp) {
     await enterDuel(page);
     await audit(page, `duel/${vp}`);
+    // 悬浮大卡（右栏信息量）
+    if (await page.locator('.hand .card').count()) {
+      await page.locator('.hand .card').first().click();
+      await page.waitForTimeout(450);
+      await audit(page, `duel-peek/${vp}`);
+      if (await page.locator('#peekclose').count()) await page.locator('#peekclose').click();
+      await page.waitForTimeout(250);
+    }
+    // 区域查看器（空态 + 单一关闭入口）
+    if (await page.locator('[data-z="grave"][data-zp="0"]').count()) {
+      await page.locator('[data-z="grave"][data-zp="0"]').first().click({ force: true });
+      await page.waitForTimeout(450);
+      await audit(page, `duel-zone/${vp}`);
+      if (await page.locator('.fs-close').count()) await page.locator('.fs-close').first().click();
+      await page.waitForTimeout(250);
+    }
     // 手机：抽屉展开态也要没有 tap-small / overflow
     if (await page.locator('#logtab').count()) {
       await page.click('#logtab');
@@ -187,6 +237,50 @@ const flows = {
     await page.waitForTimeout(500);
     await audit(page, `offline/${vp}`);
   },
+  /** 弹窗 / 终局：假 WebSocket 回放夹具状态后逐个审计 */
+  async modals(page, vp) {
+    for (const code of ROOM_STATES) {
+      const fx = FIXTURES[code];
+      if (!fx) continue;
+      await page.goto(base + '/index.html', { waitUntil: 'load' });
+      await page.waitForTimeout(250);
+      await ensurePreset(page);
+      await page.routeWebSocket(new RegExp(`/api/room/${code}/ws`), (ws) => {
+        ws.onMessage((raw) => {
+          let msg;
+          try {
+            msg = JSON.parse(String(raw));
+          } catch {
+            return;
+          }
+          if (msg.type !== 'hello') return;
+          ws.send(JSON.stringify({ type: 'welcome', seat: 0, playerKey: 'demo-key', room: code, resumed: false, name: '我方' }));
+          ws.send(
+            JSON.stringify({
+              type: 'state',
+              view: fx.view,
+              logTotal: (fx.view.log || []).length,
+              gameOver: code === 'GOV' ? 0 : null,
+              thinking: null,
+            }),
+          );
+          if (code === 'GOV') ws.send(JSON.stringify({ type: 'gameOver', winner: 0 }));
+          else if (fx.ask) ws.send(JSON.stringify({ type: 'ask', qid: 1, kind: fx.ask.kind, p: fx.ask.p, ctx: fx.ask.ctx }));
+        });
+      });
+      await page.goto(base + '/index.html?room=' + code, { waitUntil: 'load' });
+      await page.waitForSelector('.duel, .overlay, .over', { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(700);
+      await audit(page, `modal-${code.toLowerCase()}/${vp}`);
+    }
+  },
+  async gate(page, vp) {
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(base + '/index.html?room=GATE', { waitUntil: 'load' });
+    await page.waitForSelector('.gate, .gatepreset, #gatego', { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await audit(page, `gate/${vp}`);
+  },
 };
 
 for (const name of Object.keys(flows)) {
@@ -209,3 +303,21 @@ for (const name of Object.keys(flows)) {
 
 if (errors.length) console.log('\nJS errors:', errors.slice(0, 8));
 await browser.close();
+
+// 审计结果入库：每次运行覆盖 web/audit.txt，方便评审直接对照提交
+const sum = (k) => RECORDS.reduce((n, r) => n + r[k], 0);
+const lines = [
+  '界面审计（tools/ui-audit.mjs）',
+  `时间：${new Date().toISOString()}`,
+  `视口：${Object.entries(VIEWPORTS).map(([k, v]) => `${k} ${v.width}x${v.height}`).join(' / ')}`,
+  '',
+  ...RECORDS.map(
+    (r) =>
+      `${r.label.padEnd(26)} 问题 ${String(r.total).padStart(3)}｜overflow ${r.overflow}｜tap-small ${r.tapSmall}｜text-clip ${r.textClip}`,
+  ),
+  '',
+  `合计：${RECORDS.length} 屏 / overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')}`,
+  sum('overflow') === 0 && sum('tapSmall') === 0 ? '结论：0 overflow、0 tap-small' : '结论：仍有问题，见上表',
+];
+writeFileSync(resolve(root, 'audit.txt'), lines.join('\n') + '\n');
+console.log(`\naudit.txt 已写入（${RECORDS.length} 屏）: overflow ${sum('overflow')} / tap-small ${sum('tapSmall')} / text-clip ${sum('textClip')}`);

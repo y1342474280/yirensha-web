@@ -698,7 +698,8 @@ class DeckManager {
     const c = CARDS[id];
     const dk = checkAdd(this.draft, id, 'deck');
     const fav = this.favs.has(id);
-    return `<div class="dkcard imgcard poolcard ${typeCls(c.type)} sub-${subCls(c.sub)} ${dk.ok ? '' : 'is-full'}"
+    const owned = this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length;
+    return `<div class="dkcard imgcard poolcard ${typeCls(c.type)} sub-${subCls(c.sub)} ${dk.ok ? '' : 'is-full'}${owned ? ' is-picked' : ''}"
         data-detail="${id}" data-pool="${id}" data-add="deck" data-id="${id}"
         role="button" tabindex="0" draggable="true"
         title="${esc(c.name)} · ${dk.ok ? '单击加入牌堆；拖到牌河也可加入' : esc(dk.why)}">
@@ -707,7 +708,7 @@ class DeckManager {
       <span class="dkpoolname">${esc(c.name)}</span>
       <button class="dkpoolinfo" data-pool-detail="${id}" title="查看完整卡牌信息" aria-label="查看 ${esc(c.name)} 详情">i</button>
       <span class="dkpooladd" aria-hidden="true">＋</span>
-      <span class="dkpoolcount ${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length ? 'on' : ''}">${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length ? `×${this.draftDeck.concat(this.draftRiver).filter((x) => x === id).length}` : ''}</span>
+      <span class="dkpoolcount ${owned ? 'on' : ''}">${owned ? `×${owned}` : ''}</span>
       ${fav ? '<span class="dkpoolfav">★</span>' : ''}
     </div>`;
   }
@@ -728,6 +729,7 @@ class DeckManager {
           <span class="dkops">
             <button class="dkbtn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="上移">↑</button>
             <button class="dkbtn sm" data-down="${i}" ${i === this.draftRiver.length - 1 ? 'disabled' : ''} title="下移">↓</button>
+            <button class="dkbtn sm dkexp" data-exp="${id}" aria-expanded="false" title="展开 / 收起效果">▾</button>
             <button class="dkbtn sm" data-rm="river" data-id="${id}" title="移除">✕</button>
           </span>
         </div>`;
@@ -754,6 +756,7 @@ class DeckManager {
           </div>
           <span class="dkops">
             <span class="dkcount">×${n}</span>
+            <button class="dkbtn sm dkexp" data-exp="${id}" aria-expanded="false" title="展开 / 收起效果">▾</button>
             <button class="dkbtn sm" data-rm="deck" data-id="${id}" title="移除一张">✕</button>
           </span>
         </div>`;
@@ -761,23 +764,33 @@ class DeckManager {
       .join('');
   }
 
-  /** 桌面三列编辑器左栏：英雄札记与当前选中卡牌 */
+  /** 桌面三列编辑器左栏：英雄立绘 + 卡组构成 + 当前选中卡牌 */
   private previewHtml(): string {
     const hero = isHero(this.draftHero) ? this.draftHero : '';
     const hd = hero ? heroDef(hero) : null;
     const art = hero ? HERO_ART[hero]?.portrait : '';
     const selected = this.previewCardId == null ? undefined : defOfId(this.previewCardId);
     const heroBlock = hero
-      ? `<div class="dkpreviewhero">
-          ${art ? `<img src="${esc(art)}" alt="${esc(hero)}" />` : `<span class="dkpreviewseal">侠</span>`}
-          <div><small>本卡组主将</small><b>${esc(hero)}</b><span>${hd?.atk ?? 0} 攻 · ${hd?.hp ?? 0} 血</span></div>
-          <button class="dkbtn" id="dkpreviewhero">更换</button>
+      ? `<div class="dkheroart">
+          ${art ? `<img src="${esc(art)}" alt="${esc(hero)}" />` : '<span class="dkpreviewseal">侠</span>'}
+          <div class="dkheroart-copy">
+            <small>本卡组主将</small>
+            <b>${esc(hero)}</b>
+            <span>${esc(hd?.title ?? '')} · ${hd?.atk ?? 0} 攻 · ${hd?.hp ?? 0} 血</span>
+          </div>
+          <button class="dkbtn sm dkheroart-btn" id="dkpreviewhero">更换</button>
         </div>`
-      : `<button class="dkpreviewhero empty" id="dkpreviewhero"><span class="dkpreviewseal">侠</span><span><small>尚未结缘</small><b>选择本命英雄</b><span>对战卡组必须绑定英雄</span></span>›</button>`;
+      : `<button class="dkheroart empty" id="dkpreviewhero">
+          <span class="dkpreviewseal">侠</span>
+          <span class="dkheroart-copy"><small>尚未结缘</small><b>选择本命英雄</b><span>对战卡组必须绑定英雄</span></span>
+          <span class="dkheroart-go">›</span>
+        </button>`;
+    const compose = this.composeHtml();
     if (!selected) {
       return `<div class="dkpreviewinner">
         ${heroBlock}
-        <div class="dkpreviewempty"><span class="dkprevieworn">❖</span><b>卡牌札记</b><p>在右侧点选一张卡，查看完整效果与构筑操作。</p></div>
+        ${compose}
+        <div class="dkpreviewempty"><span class="dkprevieworn">❖</span><b>卡牌札记</b><p>在中间点选一张卡，查看完整效果与构筑操作。</p></div>
       </div>`;
     }
     const dk = checkAdd(this.draft, this.previewCardId!, 'deck');
@@ -786,6 +799,7 @@ class DeckManager {
     const dur = selected.dur != null ? ` · ${selected.dur} ${selected.type === '装备' ? '耐久' : '回合'}` : '';
     return `<div class="dkpreviewinner">
       ${heroBlock}
+      ${compose}
       <div class="dkpreviewcard ${typeCls(selected.type)} sub-${subCls(selected.sub)}">
         <div class="dkprevieweyebrow">卡牌札记 <span>${selected.tier} 阶</span></div>
         ${cardImgHtml(selected.name, 'dkpvimg')}
@@ -799,6 +813,58 @@ class DeckManager {
         </div>
       </div>
     </div>`;
+  }
+
+  /**
+   * 卡组构成：类型分布 + 等阶曲线 + 费用（灵能）分布。
+   *
+   * 费用一栏不画假曲线：本作基础费用统一为 1 灵能，真正的差异在
+   * 「瞬发 / 压轴」这类可以 0 费打出的牌，所以按「需 1 灵 / 可 0 灵」两段统计。
+   */
+  private composeHtml(): string {
+    const all = [...this.draftDeck, ...this.draftRiver];
+    const total = all.length;
+    if (total === 0) {
+      return `<section class="dkcompose">
+        <h4>卡组构成</h4>
+        <p class="dkempty">还没有牌：加满 ${DECK_SIZE} 张主卡组与 ${RIVER_SIZE} 张牌河后，这里会显示类型与等阶分布。</p>
+      </section>`;
+    }
+    const byType = new Map<string, number>();
+    const byTier = new Map<number, number>();
+    let free = 0;
+    for (const id of all) {
+      const d = defOfId(id);
+      if (!d) continue;
+      byType.set(d.type, (byType.get(d.type) ?? 0) + 1);
+      byTier.set(d.tier, (byTier.get(d.tier) ?? 0) + 1);
+      if (d.kw.includes('瞬发') || d.kw.includes('压轴')) free += 1;
+    }
+    const bar = (label: string, n: number, cls: string): string =>
+      `<div class="dkbarrow ${cls}">
+        <span class="dkbarlab">${esc(label)}</span>
+        <span class="dkbartrack"><i style="width:${Math.round((n / total) * 100)}%"></i></span>
+        <b>${n}</b>
+      </div>`;
+    return `<section class="dkcompose">
+      <h4>卡组构成 <span>${total} 张</span></h4>
+      <div class="dkbarrows">
+        ${bar('法术', byType.get('法术') ?? 0, 'spell')}
+        ${bar('装备', byType.get('装备') ?? 0, 'equip')}
+        ${bar('状态', byType.get('状态') ?? 0, 'status')}
+      </div>
+      <h4>等阶曲线</h4>
+      <div class="dkbarrows">
+        ${bar('1 阶', byTier.get(1) ?? 0, 'tier')}
+        ${bar('2 阶', byTier.get(2) ?? 0, 'tier')}
+        ${bar('3 阶', byTier.get(3) ?? 0, 'tier')}
+      </div>
+      <h4>费用</h4>
+      <div class="dkbarrows">
+        ${bar('需 1 灵能', total - free, 'cost')}
+        ${bar('可 0 灵（瞬发 / 压轴）', free, 'free')}
+      </div>
+    </section>`;
   }
 
   /** 左栏预览的按钮与英雄入口 */
@@ -953,7 +1019,7 @@ class DeckManager {
     overlay.innerHTML = `
       <section class="fs-confirm-panel fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="fs-confirm-title">
         <header class="fs-head">
-          <div class="fs-title"><span class="fs-eyebrow">KAPAI · 确认操作</span><h2 id="fs-confirm-title">${esc(title)}</h2></div>
+          <div class="fs-title"><span class="fs-eyebrow">确认 · 请核对</span><h2 id="fs-confirm-title">${esc(title)}</h2></div>
           <div class="fs-headtools"><button type="button" class="fs-close" data-confirm-cancel aria-label="关闭">✕</button></div>
         </header>
         <div class="fs-body"><p class="fs-confirm-message">${esc(message)}</p></div>
@@ -1970,6 +2036,16 @@ class DeckManager {
       el.onclick = (ev) => {
         ev.stopPropagation();
         this.moveZone(el.dataset.move as 'deck' | 'river', Number(el.dataset.id));
+      };
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-exp]').forEach((el) => {
+      el.onclick = (ev) => {
+        ev.stopPropagation();
+        const row = el.closest<HTMLElement>('.dkrow');
+        if (!row) return;
+        const open = row.classList.toggle('expanded');
+        el.setAttribute('aria-expanded', String(open));
+        el.textContent = open ? '▴' : '▾';
       };
     });
     this.root

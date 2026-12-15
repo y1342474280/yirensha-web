@@ -9037,6 +9037,23 @@ console.log('\n【界面 · 可用性与引擎一致】');
 
   {
     const { eng } = fresh();
+    eng.st.placeToField(mint(eng, 0, '槐阴鬼'), 0);
+    ok('槐阴鬼：在场上时引擎拒绝攻击', (await eng.attack({ kind: 'hero', player: 1 })) === false);
+    ok('槐阴鬼：UI 同步禁用攻击', !vmOf(eng).dock.canAttack);
+  }
+
+  {
+    const { eng } = fresh();
+    // 神净讨魔：让本回合跳过出牌阶段
+    eng.st.p[0].noPlayTurn = eng.st.turn;
+    ok('跳过出牌阶段：引擎拒绝普通攻击', (await eng.attack({ kind: 'hero', player: 1 })) === false);
+    ok('跳过出牌阶段：UI 同步禁用攻击', !vmOf(eng).dock.canAttack);
+    eng.st.p[0].noPlayTurn = -1;
+    ok('恢复出牌阶段：UI 重新允许攻击', vmOf(eng).dock.canAttack);
+  }
+
+  {
+    const { eng } = fresh();
     ok('轮到 P0：引擎允许结束回合', canEndTurn(eng.st, 0));
     ok('轮到 P0：UI 可点结束回合', vmOf(eng).dock.canEnd);
     ok('不是 P1 的回合：引擎不允许结束', !canEndTurn(eng.st, 1));

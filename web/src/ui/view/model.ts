@@ -4,7 +4,7 @@
  * 这一层不碰 DOM，也不发意图 —— 视图函数只认这份 VM，交互仍由 app.ts 编排。
  */
 
-import { Engine, attackLimit, canAttackOutOfTurn, canEndTurn, canPlay, canUseActive, costOf } from '../../core/rules';
+import { Engine, attackBlockedReason, attackLimit, canAttackOutOfTurn, canEndTurn, canPlay, canUseActive, costOf } from '../../core/rules';
 import { heroAttackFree } from '../../core/heroMods';
 import { cnLog } from './format';
 import { GameState } from '../../core/state';
@@ -420,8 +420,10 @@ export function buildDuelVM(src: DuelSource): DuelVM {
       : null;
 
   const canAttack = (() => {
-    if (st.phase !== 'play' || st.gameOver != null || src.pending) return false;
+    if (src.pending || src.busy) return false;
     const p = me;
+    // 硬性阻断（阶段 / 跳过出牌阶段 / 槐阴鬼）与 attack() 共用 core 的一份口径
+    if (attackBlockedReason(st, p) != null) return false;
     if (st.active !== p && !canAttackOutOfTurn(st, p)) return false;
     // 攻击次数口径只有 core 一份：细风扶柳剑（融合也算）、狂暴、attackLimitBonus 都在里面
     if (st.p[p].attacksUsed >= attackLimit(st, p)) return false;

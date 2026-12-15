@@ -12,7 +12,7 @@
  * （`bindNet` 之后 `this.net` 一定在；本地不再有引擎）。
  */
 
-import { Engine, attackLimit, canAttackOutOfTurn, canPlay, canUseActive, costOf } from '../core/rules';
+import { Engine, attackBlockedReason, attackLimit, canAttackOutOfTurn, canPlay, canUseActive, costOf } from '../core/rules';
 import {
   ChoiceCtx,
   ResonCtx,
@@ -40,6 +40,8 @@ import { AskKind, AnswerValue } from '../net/protocol';
 import { openRulebook } from './rules';
 import { CARD_RATIO, cardImgHtml, preloadCardArtQueue, allCardArtNames } from './cardArt';
 import { cnLog } from './view/format';
+import { KEYWORD_GLOSS, cardNote, relatedCards, timingInfo } from './view/cardinfo';
+import { CARDS, CardDef } from '../../data/cards';
 import { buildDuelVM } from './view/model';
 import { composeDuel } from './view/duel';
 import { mountShell, patchRegions } from './view/mount';
@@ -1434,13 +1436,15 @@ export class UI {
 
   private canAttack(): boolean {
     const st = this.st;
-    if (st.phase !== 'play' || st.gameOver != null || this.pending) return false;
+    if (this.pending) return false;
     /*
      * 默认只有回合玩家能攻击；【青行灯】聚神是唯一例外。
      * 注意这里必须用**自己**的资源算可用性 —— 以前直接用 st.active，
      * 在对方回合会拿对手的灵能/次数来判断自己的按钮。
      */
     const p = this.me;
+    // 阶段 / 跳过出牌阶段（神净讨魔）/ 槐阴鬼：与 attack() 共用 core 的判定
+    if (attackBlockedReason(st, p) != null) return false;
     if (st.active !== p && !canAttackOutOfTurn(st, p)) return false;
     // 空手也能攻击：英雄本体有攻击力（wiki 9.1「英雄普通攻击」）
     // 次数口径与引擎共用 core/rules.attackLimit（细风扶柳剑 / 狂暴 / 临时加成）
@@ -1671,17 +1675,36 @@ export class UI {
    * 出牌动作从"点卡"迁移到了这里。
    */
   private openCardDock(c: CardId, fromHand = false): void {
-    const st = this.st;
-    const d = st.def(c);
+    const d = this.st.def(c);
     if (!d) return;
+    this.showCardDock(d, fromHand ? c : null);
+  }
+
+  /** 从「相关卡」跳转：只有卡面，没有手牌实例（所以不能打出） */
+  private openDockByDef(defId: number): void {
+    const d = CARDS[defId];
+    if (d) this.showCardDock(d, null);
+  }
+
+  /**
+   * 悬浮大卡本体：左卡图 + 右信息栏。
+   *
+   * 右栏以前只有「类型 + 关键词 + 效果」，大半个面板是空的；
+   * 2026-12-15 起补齐类型/时机/关键词解释/札记/相关卡五段，
+   * 让玩家在一屏里就能决定「这张牌该不该留」。
+   * `handCard` = 从手牌打开时的实例 id（有它才有费用与「打出」）。
+   */
+  private showCardDock(d: CardDef, handCard: CardId | null): void {
     if (!this.peekEl) {
       this.peekEl = document.createElement('div');
       this.peekEl.className = 'cardpeek';
       document.body.appendChild(this.peekEl);
     }
     const el = this.peekEl;
-    const cost = fromHand ? costOf(st, this.me, c) : null;
-    const chk = fromHand ? canPlay(st, this.me, c) : null;
+    const st = this.st;
+    const fromHand = handCard != null;
+    const cost = fromHand ? costOf(st, this.me, handCard!) : null;
+    const chk = fromHand ? canPlay(st, this.me, handCard!) : null;
     const canPlayNow =
       fromHand &&
       chk != null &&
@@ -1692,15 +1715,21 @@ export class UI {
       !this.pending &&
       !this.resonanceBlocking &&
       !this.busy;
-    const stats = [
-      `${d.tier} 阶`,
-      d.atk != null ? `${d.atk} 攻击` : '',
-      d.dur != null ? `${d.dur} ${d.type === '装备' ? '耐久' : '回合'}` : '',
-    ].filter(Boolean);
+    const tm = timingInfo(d.name);
+    const durLabel = d.dur != null ? `${d.dur} ${d.type === '装备' ? '耐久' : '回合'}` : '';
+    const facts = [
+      ['类型', `${d.type} · ${d.sub}`],
+      ['等阶', `${d.tier} 阶`],
+      ...(d.atk != null ? [['攻击', `${d.atk}`]] : []),
+      ...(durLabel ? [[d.type === '装备' ? '耐久' : '持续', String(d.dur)]] : []),
+      ['时机', tm.label],
+    ];
+    const gloss = d.kw.filter((k) => KEYWORD_GLOSS[k]);
+    const related = relatedCards(d.id);
     el.innerHTML = `
       <header class="fs-head cphead">
         <div class="fs-title">
-          <span class="fs-eyebrow">卡牌图鉴 · ${esc(d.type)}</span>
+          <span class="fs-eyebrow">卡牌图鉴 · ${esc(d.type)} · ${esc(d.sub)}</span>
           <h2>${esc(d.name)}${isLegendary(d.name) ? '<span class="dklegend">传说</span>' : ''}</h2>
         </div>
         <div class="fs-headtools">
@@ -1710,14 +1739,49 @@ export class UI {
       <div class="fs-body cpbody">
         <div class="cpart">
           <div class="cpimg">${cardImgHtml(d.name, '', true)}</div>
+          <dl class="cpfacts">
+            ${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}
+          </dl>
         </div>
         <div class="cpdetails">
-          <div class="cpmeta"><span>${esc(d.sub)}</span>${stats.map((s) => `<i>${esc(s)}</i>`).join('')}</div>
-          ${d.kw.length ? `<div class="cpkeywords">${d.kw.map((k) => `<button type="button" data-cpkeyword="${esc(k)}">${esc(k)}</button>`).join('')}</div>` : ''}
-          <section class="cprule">
+          <section class="cpsec">
             <h3>卡牌效果</h3>
             <div class="cptext">${kwd(d.text)}</div>
+            ${d.kw.length ? `<div class="cpkeywords">${d.kw.map((k) => `<button type="button" data-cpkeyword="${esc(k)}">${esc(k)}</button>`).join('')}</div>` : ''}
           </section>
+          ${
+            gloss.length
+              ? `<section class="cpsec">
+                  <h3>关键词解释</h3>
+                  <ul class="cpgloss">${gloss
+                    .map((k) => `<li><b>${esc(k)}</b><span>${esc(KEYWORD_GLOSS[k])}</span></li>`)
+                    .join('')}</ul>
+                </section>`
+              : ''
+          }
+          <section class="cpsec">
+            <h3>发动时机</h3>
+            <p class="cptiming"><b>${esc(tm.label)}</b>${esc(tm.detail)}</p>
+          </section>
+          <section class="cpsec">
+            <h3>卡面札记</h3>
+            <p class="cpnote">${cardNote(d).map((s) => esc(s)).join(' ')}</p>
+          </section>
+          ${
+            related.length
+              ? `<section class="cpsec">
+                  <h3>相关卡 <span class="cpsechint">共同关键词 / 同子类</span></h3>
+                  <div class="cprelated">${related
+                    .map((rid) => {
+                      const rd = CARDS[rid];
+                      return `<button type="button" class="cprel" data-cprel="${rid}" title="${esc(rd.name)}">
+                        ${cardImgHtml(rd.name, 'cprelthumb')}<span>${esc(rd.name)}</span>
+                      </button>`;
+                    })
+                    .join('')}</div>
+                </section>`
+              : ''
+          }
           ${fromHand && !canPlayNow && chk ? `<div class="cpwhy">此刻不能打出：${esc(chk.why)}</div>` : ''}
         </div>
       </div>
@@ -1755,11 +1819,14 @@ export class UI {
         }, 0);
       };
     });
+    el.querySelectorAll<HTMLElement>('[data-cprel]').forEach((b) => {
+      b.onclick = () => this.openDockByDef(Number(b.dataset.cprel));
+    });
     const play = el.querySelector<HTMLElement>('#peekplay');
-    if (play)
+    if (play && handCard != null)
       play.onclick = () => {
         this.closeCardDock();
-        void this.onPlay(c);
+        void this.onPlay(handCard);
       };
   }
 
@@ -1990,13 +2057,18 @@ export class UI {
               : '<div class="empty">牌河为空</div>'}
           </div>
           <p>信息保密 · 可在对战中通过其他公开效果查看</p>
-        </div>
-        <div class="actions"><button class="btn" id="cancel">关闭</button></div>`;
-      this.normalizeModalChrome(box);
-      box.querySelector<HTMLElement>('#cancel')!.onclick = () => {
-        this.closeModal(overlay);
-        this.render();
-      };
+        </div>`;
+      this.normalizeModalChrome(box, `${this.sideName(p)} · 牌河`);
+      const closeBtn = box.querySelector<HTMLButtonElement>('.fs-close');
+      if (closeBtn) {
+        closeBtn.disabled = false;
+        closeBtn.classList.remove('is-locked');
+        closeBtn.title = '关闭';
+        closeBtn.onclick = () => {
+          this.closeModal(overlay);
+          this.render();
+        };
+      }
       return;
     }
     const ready = zone === 'river' ? st.resonReady : zone === 'grave' ? st.emberReady : [];
@@ -2038,7 +2110,11 @@ export class UI {
       <div class="zgrid">
         ${
           cards.length === 0
-            ? '<div class="empty">（空）</div>'
+            ? `<div class="zempty">
+                <span class="zemptyart" aria-hidden="true"><i>${zone === 'grave' ? '烬' : zone === 'river' ? '河' : '封'}</i></span>
+                <b>${title}还没有牌</b>
+                <span>${zone === 'grave' ? '牌被破坏或结算后才会进这里' : zone === 'river' ? '开局摆放的牌被打出后会空出来' : '被「除外」的牌会封存在这里'}</span>
+              </div>`
             : cards
                 .map((c) => {
                   const d = st.def(c);
@@ -2082,13 +2158,19 @@ export class UI {
                 })
                 .join('')
         }
-      </div>
-      <div class="actions"><button class="btn" id="cancel">关闭</button></div>`;
-    this.normalizeModalChrome(box);
-    box.querySelector<HTMLElement>('#cancel')!.onclick = () => {
-      this.closeModal(overlay);
-      this.render();
-    };
+      </div>`;
+    this.normalizeModalChrome(box, `${this.sideName(p)} · 区域`);
+    // 只留头部一个 44px 关闭入口（区阅览器不设第二个「关闭 / 收起面板」按钮）
+    const closeBtn = box.querySelector<HTMLButtonElement>('.fs-close');
+    if (closeBtn) {
+      closeBtn.disabled = false;
+      closeBtn.classList.remove('is-locked');
+      closeBtn.title = '关闭';
+      closeBtn.onclick = () => {
+        this.closeModal(overlay);
+        this.render();
+      };
+    }
     box.querySelectorAll<HTMLElement>('[data-zact]').forEach((el) => {
       el.onclick = () => {
         const c = Number(el.dataset.zact);
@@ -2499,7 +2581,7 @@ export class UI {
   }
 
   /** 把各业务面板的标题/说明/内容/操作归入统一全屏骨架；保留原有元素与选择器。 */
-  private normalizeModalChrome(box: HTMLElement): void {
+  private normalizeModalChrome(box: HTMLElement, eyebrowText = '对局 · 决策'): void {
     if (box.querySelector('.fs-head')) return;
     const firstHeading = box.querySelector(':scope > h3, :scope > .mhead h3');
     const head = document.createElement('header');
@@ -2508,7 +2590,7 @@ export class UI {
     title.className = 'fs-title';
     const eyebrow = document.createElement('span');
     eyebrow.className = 'fs-eyebrow';
-    eyebrow.textContent = 'KAPAI · 对局';
+    eyebrow.textContent = eyebrowText;
     const h = document.createElement('h2');
     h.textContent = firstHeading?.textContent?.trim() || '对局操作';
     title.append(eyebrow, h);
@@ -2518,8 +2600,10 @@ export class UI {
     const oldMhead = box.querySelector(':scope > .mhead');
     const hide = oldMhead?.querySelector<HTMLElement>('#mhide');
     if (hide) {
+      // 只保留一个「收起看战场」的图标入口，不再出现第二个文字按钮
       hide.classList.add('fs-hide');
-      hide.textContent = '收起面板';
+      hide.setAttribute('aria-label', '收起弹窗查看战场');
+      hide.title = '收起弹窗查看战场';
       tools.appendChild(hide);
     }
 
@@ -2609,10 +2693,13 @@ export class UI {
         if (up) {
           const cat = up[1];
           const cls = cat === '法术' ? 'spell' : cat === '装备' ? 'equip' : 'status';
+          const glyph = cat === '法术' ? '法' : cat === '装备' ? '装' : '状';
+          const tip = cat === '法术' ? '吟唱 / 速攻 / 反制' : cat === '装备' ? '武器 / 宝具' : '增益 / 减益';
           return `<button type="button" class="opt tieropt ${cls}" data-i="${i}">
-            <span class="omark">${cat.slice(0, 1)}</span>
-            <span class="otitle">${cat} <b>${up[2]}</b><em>→</em><b>${up[3]}</b></span>
-            <span class="oarrow">↑</span>
+            <span class="tierico" aria-hidden="true">${glyph}</span>
+            <span class="tiertitle">${cat}等阶</span>
+            <span class="tiernums"><b>${up[2]}</b><em>→</em><b>${up[3]}</b></span>
+            <span class="tiertip">${tip}</span>
           </button>`;
         }
         const river = o.match(/^从牌河取\s*1\s*张（剩\s*(\d+)）$/);
@@ -2637,22 +2724,57 @@ export class UI {
       const tierNote = hasUpgrade
         ? hasRiver
           ? '选一类升阶，或从牌河取一张'
-          : '选一类升阶'
+          : '只能抬最低的一类；几类并列最低时可以任选'
         : '从牌河取一张';
+      // 决策句标题：玩家一眼知道要做什么，而不是「我方（先手）· 抽牌后」这种通报
+      const headTitle = isTier
+        ? hasUpgrade
+          ? hasRiver
+            ? '升阶或取牌 · 选择一项'
+            : '升阶 · 选择类别'
+          : '牌河取牌 · 选择一张'
+        : prettyTiers(ctx.title);
+      const hero = this.st.p[p].hero;
+      const art = isHero(hero) ? HERO_ART[hero]?.portrait ?? '' : '';
+      const t = this.st.p[p].tiers;
+      const upCats = new Set(
+        ctx.options
+          .map((o) => o.match(/^(?:升阶：)?(法术|装备|状态)\s+\d+\s*→\s*\d+$/)?.[1])
+          .filter((x): x is string => !!x),
+      );
+      const chip = (cat: string, v: number, cls: string): string =>
+        `<span class="thchip ${cls}${upCats.has(cat) ? ' up' : ''}"><i>${cat}</i><b>${v}</b></span>`;
+      const heroBand = isTier
+        ? `<div class="tierhero">
+            <span class="thart">${
+              art
+                ? `<img src="${esc(art)}" alt="${esc(hero)}" />`
+                : `<i>${esc(isHero(hero) ? hero.slice(0, 1) : '侠')}</i>`
+            }</span>
+            <span class="thmeta">
+              <b class="thname">${esc(isHero(hero) ? hero : '未结缘')}</b>
+              <span class="thsub">${esc(this.sideName(p))} · 当前等阶</span>
+            </span>
+            <span class="thtiers">
+              ${chip('法术', t.spell, 'spell')}${chip('装备', t.equip, 'equip')}${chip('状态', t.status, 'status')}
+            </span>
+            <span class="thnote">${esc(tierNote)}</span>
+          </div>`
+        : '';
 
       box.innerHTML = `
         <div class="mhead">
-          <h3>${this.sideName(p)} · ${esc(title)}</h3>
-          ${isTier && inDraw ? '<button type="button" class="mhide" id="mhide">隐藏</button>' : ''}
+          <h3>${esc(headTitle)}</h3>
+          ${isTier && inDraw ? '<button type="button" class="mhide" id="mhide" aria-label="收起弹窗查看战场" title="收起弹窗查看战场">▾</button>' : ''}
         </div>
         ${
           isTier
-            ? `<div class="tierstate">${this.tiersHtml(this.st.p[p].tiers)}<span>${tierNote}</span></div>`
+            ? `${heroBand}<div class="tierstate">${this.tiersHtml(t)}<span>${esc(this.sideName(p))} · ${esc(title)} · ${esc(tierNote)}</span></div>`
             : '<div class="sub">选择一个</div>'
         }
         <div class="opts${isTier ? ' tieropts' : ''}">${ctx.options.map(optHtml).join('')}</div>
         ${!isTier && ctx.note ? `<div class="note">${esc(prettyTiers(ctx.note))}</div>` : ''}`;
-      this.normalizeModalChrome(box);
+      this.normalizeModalChrome(box, isTier ? `${this.sideName(p)} · 抽牌阶段` : '对局 · 决策');
 
       let restore: HTMLButtonElement | null = null;
       const dropRestore = (): void => {

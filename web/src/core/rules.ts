@@ -451,6 +451,20 @@ export function attackLimit(st: GameState, p: PlayerId) {
   return base + st.p[p].attackLimitBonus + rage;
 }
 
+/**
+ * 此刻不能普通攻击的硬性原因（纯查询，界面与 `attack()` 共用一份口径）。
+ *
+ * 只覆盖「跟场面/状态有关、界面能看见」的三条：阶段、跳过出牌阶段（神净讨魔）、
+ * 槐阴鬼。次数与灵能另由 `attackLimit` 与调用方判断 —— 那两条依赖更细的上下文。
+ * 返回 null = 没有硬性阻断。
+ */
+export function attackBlockedReason(st: GameState, p: PlayerId): string | null {
+  if (st.phase !== "play" || st.gameOver != null) return "不在出牌阶段";
+  if (st.p[p].noPlayTurn === st.turn) return "本回合跳过出牌阶段，不能普通攻击";
+  if (st.fieldHas(p, "槐阴鬼")) return "【槐阴鬼】在场上：持有者无法攻击";
+  return null;
+}
+
 /** 此刻能否结束回合（纯查询）：出牌阶段、对局未结束、且轮到该玩家。 */
 export function canEndTurn(st: GameState, p: PlayerId): boolean {
   return st.phase === "play" && st.gameOver == null && st.active === p;

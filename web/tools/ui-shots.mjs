@@ -13,7 +13,8 @@
  */
 import { chromium } from 'playwright-core';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import os from 'node:os';
 
@@ -21,6 +22,20 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 const outDir = resolve(root, 'shots/ui');
 mkdirSync(outDir, { recursive: true });
+
+/*
+ * 弹窗 / 终局这些状态靠随机对局很难稳定撞到，改成用真实引擎造夹具
+ * （tools/mk_ui_fixtures.ts），再用假 WebSocket 回放同一条服务器消息链路。
+ * 每次运行都重建夹具，避免拿到上一版卡的旧状态。
+ */
+const fixtureBundle = resolve(root, 'dist/ui-fixtures.mjs');
+execFileSync(
+  resolve(root, 'node_modules/.bin/esbuild'),
+  ['tools/mk_ui_fixtures.ts', '--bundle', '--format=esm', '--platform=node', '--target=node18', `--outfile=${fixtureBundle}`],
+  { cwd: root, stdio: 'ignore' },
+);
+const { buildFixtures } = await import(pathToFileURL(fixtureBundle).href);
+const FIXTURES = buildFixtures();
 
 const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
@@ -96,8 +111,73 @@ async function enterSolo(page) {
   await page.waitForTimeout(900);
 }
 
-const screens = {
-  async lobby(page, vpName) {
+async function ensurePreset(page) {
+  const has = await page.evaluate(() => !!localStorage.getItem('kapaiDecks.v1'));
+  if (has) return;
+  await page.click('#solo');
+  await page.waitForTimeout(350);
+  if (await page.locator('.gatepreset').count()) {
+    await page.locator('.gatepreset').first().click();
+    await page.waitForTimeout(1200);
+  }
+}
+
+/**
+ * 假 WebSocket 回放一个夹具状态：握手后发 welcome → state → ask。
+ * 走的是和真服务器完全相同的协议，所以界面代码不需要任何测试分支。
+ */
+async function roomState(page, code, vpName, label) {
+  const fx = FIXTURES[code];
+  if (!fx) {
+    console.log('SKIP', code, '没有夹具');
+    return;
+  }
+  await page.goto(base + '/index.html', { waitUntil: 'load' });
+  await page.waitForTimeout(300);
+  await ensurePreset(page);
+  await page.routeWebSocket(new RegExp(`/api/room/${code}/ws`), (ws) => {
+    ws.onMessage((raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (msg.type !== 'hello') return;
+      ws.send(JSON.stringify({ type: 'welcome', seat: 0, playerKey: 'demo-key', room: code, resumed: false, name: '我方' }));
+      ws.send(
+        JSON.stringify({
+          type: 'state',
+          view: fx.view,
+          logTotal: (fx.view.log || []).length,
+          gameOver: code === 'GOV' ? 0 : null,
+          thinking: null,
+        }),
+      );
+      if (code === 'GOV') {
+        ws.send(JSON.stringify({ type: 'gameOver', winner: 0 }));
+        return;
+      }
+      if (fx.ask) ws.send(JSON.stringify({ type: 'ask', qid: 1, kind: fx.ask.kind, p: fx.ask.p, ctx: fx.ask.ctx }));
+    });
+  });
+  await page.goto(base + '/index.html?room=' + code, { waitUntil: 'load' });
+  await page.waitForSelector('.duel, .overlay, .endmod, .cardpeek.open', { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  await shot(page, label, vpName);
+}
+
+/** 弹窗 / 终局状态清单：房号 → 截图名 */
+const ROOM_STATES = [
+  ['TIER', 'probe-modal-tier'],
+  ['TGT', 'probe-modal-target'],
+  ['PCK', 'probe-modal-pick'],
+  ['SCR', 'probe-modal-scry'],
+  ['RSP', 'probe-modal-response'],
+  ['GOV', 'probe-gameover'],
+];
+
+const screens = {  async lobby(page, vpName) {
     await shot(page, '01-lobby', vpName);
   },
   async deck(page, vpName) {
@@ -132,6 +212,24 @@ const screens = {
   async duel(page, vpName) {
     await enterSolo(page);
     await shot(page, '02-duel', vpName);
+    // 悬浮大卡（左栏信息是否填满、卡名层级）
+    if (await page.locator('.hand .card').count()) {
+      await page.locator('.hand .card').first().click({ force: true });
+      await page.waitForTimeout(500);
+      if (await page.locator('.cardpeek.open').count()) {
+        await shot(page, 'probe-2-peek', vpName);
+        await page.locator('#peekclose').click({ force: true }).catch(() => {});
+        await page.waitForTimeout(300);
+      }
+    }
+    // 区域查看器（空态纹样 + 单一关闭入口）
+    if (await page.locator('[data-z="grave"][data-zp="0"]').count()) {
+      await page.locator('[data-z="grave"][data-zp="0"]').first().click({ force: true });
+      await page.waitForTimeout(500);
+      if (await page.locator('.overlay').count()) await shot(page, 'probe-zone', vpName);
+      await page.locator('.fs-close').first().click({ force: true }).catch(() => {});
+      await page.waitForTimeout(300);
+    }
     // 手机战报抽屉：顶栏关闭按钮 + 点遮罩收起，要单独留证据
     if (vpName === 'phone-land' && (await page.locator('#logtab').count())) {
       await page.click('#logtab');
@@ -141,6 +239,17 @@ const screens = {
       await page.waitForTimeout(400);
       await shot(page, '02-duel-log-closed', vpName);
     }
+  },
+  async modals(page, vpName) {
+    for (const [code, label] of ROOM_STATES) await roomState(page, code, vpName, label);
+  },
+  async gate(page, vpName) {
+    // 备战页：没有可用对战卡组时的拦截（房间码 + 一键导入预设）
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(base + '/index.html?room=GATE', { waitUntil: 'load' });
+    await page.waitForSelector('.gate, .gatepreset, #gatego', { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, 'probe-gate', vpName);
   },
   async offline(page, vpName) {
     // 先导入预设卡组（否则会停在「先备一副卡组」拦截页），再连一个不存在的房间，
@@ -188,6 +297,8 @@ const labels = {
   rules: '04-rules',
   offline: '05-offline',
   waiting: '07-waiting',
+  modals: 'probe-modal-tier',
+  gate: 'probe-gate',
 };
 
 for (const name of Object.keys(screens)) {
